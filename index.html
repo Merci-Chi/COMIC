@@ -1,0 +1,4855 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Gpa's Comic — Comic Page Builder</title>
+    <style>
+	      :root {
+        --bg0: #d2b28f;
+        --bg1: #caa67e;
+        --bg2: #b98d61;
+        --paper: #fbfbf8;
+	        --ink: #000000;
+        --ui: rgb(20 18 16 / 0.84);
+        --ui2: rgb(255 255 255 / 0.08);
+        --ui3: rgb(255 255 255 / 0.14);
+        --accent: #7dd3fc;
+        --danger: #fb7185;
+        --shadow: rgb(0 0 0 / 0.45);
+        --page-aspect: 0.6547619; /* 6.875 / 10.5 */
+        --page-h: clamp(420px, calc(100vh - 176px), 780px);
+        --page-w: calc(var(--page-h) * var(--page-aspect));
+        --page-wz: calc(var(--page-h) * var(--page-aspect) * var(--zoom));
+        --zoom: 1;
+        --flip-oy: 50%;
+        --flip-shadow: 0.55;
+        --flip-sx: 0%;
+        --flip-grad-angle: 90deg;
+        --wood-top: #ead0ac;
+        --wood-bottom: #d8b387;
+        --wood-grain-dk: 0.11;
+        --wood-grain-li: 0.03;
+        --wood-streak: 130 92 58;
+        --wood-streak-a: 0.085;
+        color-scheme: dark;
+      }
+
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji",
+          "Segoe UI Emoji";
+        color: rgb(255 255 255 / 0.92);
+        background: #0f0c0a;
+        overflow: hidden;
+      }
+
+      /* Subtle wood texture (pure CSS + SVG noise) */
+      body::before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        background:
+          radial-gradient(1200px 700px at 50% 18%, rgb(255 255 255 / 0.42), transparent 62%),
+          radial-gradient(900px 560px at 86% 12%, rgb(0 0 0 / 0.12), transparent 60%),
+          radial-gradient(900px 560px at 14% 88%, rgb(0 0 0 / 0.10), transparent 62%),
+          repeating-linear-gradient(
+            to bottom,
+            rgb(0 0 0 / var(--wood-grain-dk)) 0px,
+            rgb(0 0 0 / var(--wood-grain-dk)) 7px,
+            rgb(255 255 255 / var(--wood-grain-li)) 7px,
+            rgb(255 255 255 / var(--wood-grain-li)) 20px
+          ),
+          repeating-linear-gradient(
+            to bottom,
+            rgb(var(--wood-streak) / var(--wood-streak-a)) 0px,
+            rgb(var(--wood-streak) / var(--wood-streak-a)) 1px,
+            transparent 1px,
+            transparent 13px
+          ),
+          url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.012 .18' numOctaves='2' seed='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.34'/%3E%3C/svg%3E")
+            0 0 / 520px 520px repeat,
+          linear-gradient(180deg, var(--wood-top), var(--wood-bottom));
+        background-blend-mode: screen, multiply, multiply, soft-light, overlay, overlay, normal;
+        filter: saturate(1.06) contrast(1.07);
+      }
+
+      #app {
+        position: relative;
+        height: 100%;
+        display: grid;
+        grid-template-rows: auto 1fr;
+      }
+
+      .toolbar {
+        position: relative;
+        z-index: 10;
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+        padding: 10px 12px;
+        background: linear-gradient(180deg, rgb(18 16 14 / 0.90), rgb(15 13 11 / 0.68));
+        border-bottom: 1px solid rgb(255 255 255 / 0.09);
+        backdrop-filter: blur(10px);
+      }
+
+      .toolgroup {
+        display: inline-flex;
+        gap: 8px;
+        align-items: center;
+        padding: 6px;
+        background: rgb(255 255 255 / 0.03);
+        border: 1px solid rgb(255 255 255 / 0.07);
+        border-radius: 12px;
+      }
+
+      .toolgroup.right {
+        margin-left: auto;
+      }
+
+      button,
+      select,
+      input[type="range"],
+      input[type="number"] {
+        font: inherit;
+      }
+
+      button {
+        appearance: none;
+        border: 1px solid rgb(255 255 255 / 0.12);
+        background: rgb(255 255 255 / 0.06);
+        color: inherit;
+        padding: 8px 10px;
+        border-radius: 10px;
+        cursor: pointer;
+        user-select: none;
+        transition: transform 0.06s ease, background 0.15s ease, border-color 0.15s ease;
+      }
+
+      .iconBtn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 10px;
+        border-radius: 12px;
+      }
+
+      .btnLabel {
+        display: inline-block;
+        line-height: 1;
+      }
+
+      .iconBtn svg {
+        width: 18px;
+        height: 18px;
+        flex: 0 0 auto;
+        opacity: 0.95;
+      }
+
+      .iconOnly {
+        width: 40px;
+        height: 40px;
+        padding: 0;
+        display: inline-grid;
+        place-items: center;
+        border-radius: 12px;
+      }
+
+      .iconOnly svg {
+        width: 18px;
+        height: 18px;
+      }
+
+      button:hover {
+        border-color: rgb(255 255 255 / 0.22);
+        background: rgb(255 255 255 / 0.09);
+      }
+
+      button:active {
+        transform: translateY(1px);
+      }
+
+      button.primary {
+        border-color: rgb(125 211 252 / 0.35);
+        background: rgb(125 211 252 / 0.15);
+      }
+
+      button.danger {
+        border-color: rgb(251 113 133 / 0.35);
+        background: rgb(251 113 133 / 0.14);
+      }
+
+      button[aria-pressed="true"] {
+        border-color: rgb(125 211 252 / 0.35);
+        background: rgb(125 211 252 / 0.14);
+        box-shadow: 0 0 0 2px rgb(125 211 252 / 0.18) inset;
+      }
+
+      label {
+        display: inline-flex;
+        gap: 8px;
+        align-items: center;
+        padding: 0 6px;
+        color: rgb(255 255 255 / 0.86);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      select {
+        border-radius: 10px;
+        border: 1px solid rgb(255 255 255 / 0.12);
+        background: rgb(0 0 0 / 0.2);
+        color: inherit;
+        padding: 7px 10px;
+      }
+
+      input[type="range"] {
+        width: 140px;
+      }
+
+      .stage {
+        position: relative;
+        overflow: hidden;
+        display: grid;
+        place-items: center;
+        padding: 18px;
+      }
+
+      .pageNav {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .pageNav .btn {
+        pointer-events: auto;
+        position: absolute;
+        bottom: 10px;
+        width: 44px;
+        height: 44px;
+        border-radius: 14px;
+        border: 1px solid rgb(255 255 255 / 0.14);
+        background: rgb(0 0 0 / 0.35);
+        backdrop-filter: blur(8px);
+        display: grid;
+        place-items: center;
+        cursor: pointer;
+        transition: transform 0.06s ease, background 0.15s ease, border-color 0.15s ease;
+        user-select: none;
+      }
+
+      .pageNav .btn:disabled {
+        opacity: 0.35;
+        cursor: default;
+        pointer-events: none;
+      }
+
+      .pageNav .btn:hover {
+        border-color: rgb(255 255 255 / 0.25);
+        background: rgb(0 0 0 / 0.46);
+      }
+
+      .pageNav .btn:active {
+        transform: translateY(1px);
+      }
+
+      .pageNav .btn.left {
+        left: clamp(10px, calc(50% - (var(--page-h) * var(--page-aspect)) - 19px - 66px), calc(50% - 120px));
+      }
+
+      .pageNav .btn.right {
+        left: clamp(calc(50% + 120px), calc(50% + (var(--page-h) * var(--page-aspect)) + 19px + 22px), calc(100% - 54px));
+      }
+
+      .pageNav .indicator {
+        pointer-events: none;
+        position: absolute;
+        left: 50%;
+        bottom: 18px;
+        transform: translateX(-50%);
+        padding: 8px 12px;
+        border-radius: 999px;
+        background: rgb(0 0 0 / 0.35);
+        border: 1px solid rgb(255 255 255 / 0.12);
+        font-size: 13px;
+        letter-spacing: 0.02em;
+        user-select: none;
+        backdrop-filter: blur(8px);
+        color: rgb(255 255 255 / 0.92);
+      }
+
+      .book {
+        position: relative;
+        transform: scale(var(--zoom));
+        transform-origin: center;
+        transition: transform 0.12s ease;
+        perspective: 1800px;
+      }
+
+      .spread {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 0;
+        transform-style: preserve-3d;
+      }
+
+      .pageSlot {
+        position: relative;
+        height: var(--page-h);
+        width: var(--page-w);
+        background: var(--paper);
+        border-radius: 10px;
+        overflow: visible;
+        box-shadow: 0 18px 50px var(--shadow);
+      }
+
+      .pageClip {
+        position: absolute;
+        inset: 0;
+        border-radius: 10px;
+        overflow: hidden;
+        background: var(--paper);
+      }
+
+      .pageClip::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background: linear-gradient(120deg, rgb(0 0 0 / 0.07), transparent 20%, transparent 80%, rgb(0 0 0 / 0.05));
+        opacity: 0.9;
+      }
+
+	      .pageSlot.active {
+	        outline: none;
+	      }
+
+      .pageSlot canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+        -webkit-tap-highlight-color: transparent;
+        outline: none;
+      }
+
+      .pageSlot .pageMargin {
+        position: absolute;
+        inset: -160px;
+        cursor: crosshair;
+        touch-action: none;
+      }
+
+      .gutter {
+        width: 8px;
+        height: calc(var(--page-h) * 0.985);
+        border-radius: 10px;
+        background: linear-gradient(180deg, rgb(0 0 0 / 0.28), rgb(0 0 0 / 0.06));
+        box-shadow: 0 16px 44px rgb(0 0 0 / 0.22);
+        margin: 0;
+        transform: translateZ(2px);
+      }
+
+      .singleMode .gutter,
+      .singleMode .pageSlot.left {
+        display: none;
+      }
+
+      .singleMode .pageSlot.right {
+        margin-left: 0;
+      }
+
+      .pageNo {
+        position: absolute;
+        inset-inline: 0;
+        bottom: 8px;
+        text-align: center;
+        font-size: 11px;
+        color: rgb(0 0 0 / 0.55);
+        letter-spacing: 0.06em;
+        user-select: none;
+        pointer-events: none;
+      }
+
+      .flipper {
+        position: absolute;
+        top: 0;
+        left: 0;
+        height: var(--page-h);
+        width: var(--page-w);
+        transform-style: preserve-3d;
+        transform-origin: 0% var(--flip-oy);
+        pointer-events: none;
+        z-index: 6;
+      }
+
+      .flipper.turning {
+        pointer-events: none;
+      }
+
+      .pageFace {
+        position: absolute;
+        inset: 0;
+        backface-visibility: hidden;
+        overflow: hidden;
+        border-radius: 10px;
+      }
+
+      .pageFace::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background:
+          radial-gradient(
+            120% 120% at var(--flip-sx) 50%,
+            rgb(0 0 0 / calc(var(--flip-shadow) * 0.65)),
+            transparent 55%
+          ),
+          linear-gradient(
+            var(--flip-grad-angle),
+            rgb(0 0 0 / calc(var(--flip-shadow) * 0.55)),
+            transparent 35%,
+            transparent 85%,
+            rgb(0 0 0 / calc(var(--flip-shadow) * 0.2))
+          );
+        mix-blend-mode: multiply;
+        opacity: 0.9;
+      }
+
+      .pageFace.front {
+        background: var(--paper);
+      }
+
+      .pageFace.back {
+        transform: rotateY(180deg);
+        background: linear-gradient(120deg, #f6f6f2, #ecebe6);
+      }
+
+      .pageFace canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+
+      .pageEdgeHint {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 56px;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.12s ease;
+      }
+
+      .pageSlot.right .pageEdgeHint {
+        right: 0;
+        background: linear-gradient(270deg, rgb(0 0 0 / 0.16), transparent);
+      }
+
+      .pageSlot.left .pageEdgeHint {
+        left: 0;
+        background: linear-gradient(90deg, rgb(0 0 0 / 0.12), transparent);
+      }
+
+      .pageSlot:hover .pageEdgeHint {
+        opacity: 1;
+      }
+
+      #pageIndicator {
+        min-width: 72px;
+        text-align: center;
+        padding: 0 10px;
+        font-size: 13px;
+        color: rgb(255 255 255 / 0.88);
+        user-select: none;
+      }
+
+      #toast {
+        position: fixed;
+        left: 50%;
+        bottom: 18px;
+        transform: translateX(-50%);
+        background: rgb(0 0 0 / 0.72);
+        border: 1px solid rgb(255 255 255 / 0.14);
+        padding: 10px 12px;
+        border-radius: 12px;
+        font-size: 13px;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.18s ease, transform 0.18s ease;
+        z-index: 50;
+        max-width: min(820px, calc(100vw - 28px));
+      }
+
+      #toast.show {
+        opacity: 1;
+        transform: translateX(-50%) translateY(-4px);
+      }
+
+      /* Modal editor */
+      #modalOverlay {
+        position: fixed;
+        inset: 0;
+        background: rgb(0 0 0 / 0.55);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        z-index: 60;
+      }
+
+      #modalOverlay.show {
+        display: flex;
+      }
+
+      #exportOverlay {
+        position: fixed;
+        inset: 0;
+        background: rgb(0 0 0 / 0.55);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        z-index: 62;
+      }
+
+      #exportOverlay.show {
+        display: flex;
+      }
+
+      .modal {
+        width: min(680px, calc(100vw - 26px));
+        background: rgb(18 15 13 / 0.96);
+        border: 1px solid rgb(255 255 255 / 0.12);
+        border-radius: 16px;
+        box-shadow: 0 18px 60px rgb(0 0 0 / 0.55);
+        overflow: hidden;
+      }
+
+      .modal header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 12px 14px;
+        border-bottom: 1px solid rgb(255 255 255 / 0.08);
+        background: rgb(255 255 255 / 0.03);
+      }
+
+      .modal header strong {
+        font-size: 13px;
+        letter-spacing: 0.02em;
+      }
+
+      .modal .content {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 10px;
+        padding: 12px 14px 14px;
+      }
+
+      .exportGrid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: 8px;
+      }
+
+      .exportItem {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 10px;
+        border-radius: 12px;
+        border: 1px solid rgb(255 255 255 / 0.10);
+        background: rgb(255 255 255 / 0.03);
+        cursor: pointer;
+        user-select: none;
+      }
+
+      .exportItem:hover {
+        border-color: rgb(255 255 255 / 0.18);
+        background: rgb(255 255 255 / 0.05);
+      }
+
+      .exportItem input {
+        width: 18px;
+        height: 18px;
+      }
+
+      textarea {
+        width: 100%;
+        min-height: 170px;
+        border-radius: 12px;
+        border: 1px solid rgb(255 255 255 / 0.14);
+        background: rgb(0 0 0 / 0.28);
+        color: rgb(255 255 255 / 0.92);
+        padding: 10px 12px;
+        resize: vertical;
+      }
+
+      .row {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+
+      .row > * {
+        flex: 0 0 auto;
+      }
+
+      /* Clipboard history palette */
+      #clipboardPalette {
+        position: fixed;
+        left: 18px;
+        top: 18px;
+        transform: none;
+        width: 360px;
+        max-width: calc(100vw - 26px);
+        background: rgb(18 15 13 / 0.96);
+        border: 1px solid rgb(255 255 255 / 0.12);
+        border-radius: 16px;
+        box-shadow: 0 18px 60px rgb(0 0 0 / 0.55);
+        overflow: hidden;
+        z-index: 65;
+        display: none;
+      }
+
+      #clipboardPalette.show {
+        display: block;
+      }
+
+      #clipboardPalette header {
+        padding: 10px 12px;
+        border-bottom: 1px solid rgb(255 255 255 / 0.08);
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        justify-content: space-between;
+        background: rgb(255 255 255 / 0.03);
+      }
+
+      #clipboardPalette header strong {
+        font-size: 13px;
+        letter-spacing: 0.02em;
+      }
+
+      #clipboardPalette .items {
+        max-height: min(360px, 46vh);
+        overflow: auto;
+      }
+
+      .clipItem {
+        padding: 10px 12px;
+        border-top: 1px solid rgb(255 255 255 / 0.06);
+        cursor: pointer;
+        color: rgb(255 255 255 / 0.9);
+        font-size: 13px;
+        line-height: 1.3;
+        white-space: pre-wrap;
+      }
+
+      .clipItem:hover {
+        background: rgb(255 255 255 / 0.05);
+      }
+
+      .hint {
+        font-size: 12px;
+        color: rgb(255 255 255 / 0.75);
+      }
+
+      /* Custom dropdown */
+      .dropdown {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 6px;
+      }
+
+      .ddTrigger {
+        height: 36px;
+        min-width: 112px;
+        border-radius: 12px;
+        border: 1px solid rgb(255 255 255 / 0.12);
+        background: rgb(0 0 0 / 0.20);
+        color: rgb(255 255 255 / 0.92);
+        padding: 0 12px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        cursor: pointer;
+        user-select: none;
+      }
+
+      .ddTrigger .caret {
+        width: 0;
+        height: 0;
+        border-left: 5px solid transparent;
+        border-right: 5px solid transparent;
+        border-top: 6px solid rgb(255 255 255 / 0.75);
+        opacity: 0.9;
+      }
+
+      .ddMenu {
+        position: absolute;
+        top: calc(100% + 8px);
+        left: 6px;
+        min-width: 180px;
+        background: rgb(18 15 13 / 0.98);
+        border: 1px solid rgb(255 255 255 / 0.14);
+        border-radius: 14px;
+        overflow: hidden;
+        box-shadow: 0 18px 60px rgb(0 0 0 / 0.55);
+        display: none;
+        z-index: 80;
+      }
+
+      .dropdown.open .ddMenu {
+        display: block;
+      }
+
+      .ddItem {
+        padding: 10px 12px;
+        font-size: 13px;
+        cursor: pointer;
+        user-select: none;
+        color: rgb(255 255 255 / 0.9);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .ddItem:hover {
+        background: rgb(255 255 255 / 0.06);
+      }
+
+      .swatch {
+        width: 14px;
+        height: 14px;
+        border-radius: 6px;
+        border: 1px solid rgb(0 0 0 / 0.28);
+        box-shadow: 0 0 0 1px rgb(255 255 255 / 0.10) inset;
+      }
+
+      @media (max-width: 760px) {
+        .iconBtn .btnLabel {
+          display: none;
+        }
+        .iconBtn {
+          width: 44px;
+          height: 40px;
+          padding: 0;
+          justify-content: center;
+        }
+        input[type="range"] {
+          width: 110px;
+        }
+        .ddTrigger {
+          min-width: 96px !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <header class="toolbar" id="toolbar">
+        <div class="toolgroup" role="group" aria-label="Tools">
+          <button id="toolDivider" class="iconBtn" aria-pressed="false" title="Divider (L)">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M5 18L19 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+              <path d="M5 6h4M15 18h4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".55" />
+            </svg>
+            <span class="btnLabel">Divider</span>
+          </button>
+          <button id="toolTextbox" class="iconBtn" aria-pressed="false" title="Textbox (T)">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M6 7h12M9 7v10m6-10v10"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                opacity=".8"
+              />
+              <path d="M6.5 17.5h11" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+            </svg>
+            <span class="btnLabel">Text</span>
+          </button>
+        </div>
+
+        <div class="toolgroup" role="group" aria-label="Desk">
+          <div class="dropdown" id="woodDd" aria-label="Desk style">
+            <span style="font-size: 12px; color: rgb(255 255 255 / 0.86);">Desk</span>
+            <button class="ddTrigger" type="button" id="woodTrigger" aria-haspopup="listbox" aria-expanded="false" style="min-width: 164px">
+              <span id="woodLabel">Light Maple</span>
+              <span class="caret" aria-hidden="true"></span>
+            </button>
+            <div class="ddMenu" role="listbox" id="woodMenu" aria-label="Desk style options">
+              <div class="ddItem" role="option" data-value="maple">Light Maple</div>
+              <div class="ddItem" role="option" data-value="oak">Warm Oak</div>
+              <div class="ddItem" role="option" data-value="walnut">Dark Walnut</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="toolgroup" role="group" aria-label="Divider Settings">
+          <label title="Divider width (inches)">
+            Width
+            <input id="lineWidth" type="range" min="0.01" max="0.4" step="0.005" value="0.12" />
+            <input id="lineWidthN" type="number" min="0.2" max="8" step="0.1" value="2.4" style="width: 70px" />
+            <span style="font-size: 12px; color: rgb(255 255 255 / 0.72)">/20</span>
+          </label>
+          <div class="dropdown" id="dividerColorDd" aria-label="Divider color">
+            <span style="font-size: 12px; color: rgb(255 255 255 / 0.86);">Color</span>
+            <button class="ddTrigger" type="button" id="dividerColorTrigger" aria-haspopup="listbox" aria-expanded="false">
+              <span id="dividerColorLabel">Black</span>
+              <span class="caret" aria-hidden="true"></span>
+            </button>
+            <div class="ddMenu" role="listbox" id="dividerColorMenu" aria-label="Divider color options">
+	              <div class="ddItem" role="option" data-value="#000000"><span class="swatch" style="background:#000000"></span>Black</div>
+              <div class="ddItem" role="option" data-value="#ffffff"><span class="swatch" style="background:#ffffff"></span>White</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="toolgroup" role="group" aria-label="Import/Export">
+          <button id="importImage" class="iconBtn primary" title="Import a background image beneath dividers">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M7 7.5h10a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 17 19.5H7A2.5 2.5 0 0 1 4.5 17v-7A2.5 2.5 0 0 1 7 7.5Z"
+                stroke="currentColor"
+                stroke-width="2"
+              />
+              <path d="M9 6.5l1.2-2h3.6L15 6.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              <path d="M8.2 16.4l3.1-3.4 2.2 2.3 2.1-2.4 2.2 3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity=".9" />
+              <path d="M8.1 11.2h.01" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" />
+            </svg>
+            <span class="btnLabel">Image</span>
+          </button>
+          <div class="dropdown" id="exportScopeDd" aria-label="Export scope">
+            <span style="font-size: 12px; color: rgb(255 255 255 / 0.86);">Export</span>
+            <button class="ddTrigger" type="button" id="exportScopeTrigger" aria-haspopup="listbox" aria-expanded="false">
+              <span id="exportScopeLabel">Page PNG</span>
+              <span class="caret" aria-hidden="true"></span>
+            </button>
+            <div class="ddMenu" role="listbox" id="exportScopeMenu" aria-label="Export scope options">
+              <div class="ddItem" role="option" data-value="page">Page PNG</div>
+              <div class="ddItem" role="option" data-value="spread">Spread PNG</div>
+            </div>
+          </div>
+          <button id="exportPng" class="iconBtn" title="Export as PNG">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 3v10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+              <path d="M8 9.5 12 13.5 16 9.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M6 18.5h12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".75" />
+            </svg>
+            <span class="btnLabel">PNG</span>
+          </button>
+        </div>
+
+        <div class="toolgroup" role="group" aria-label="View">
+          <label title="Zoom">
+            Zoom
+            <input id="zoom" type="range" min="0.7" max="1.35" step="0.01" value="1" />
+          </label>
+        </div>
+
+        <div class="toolgroup right" role="group" aria-label="Pages">
+          <button id="addPage" class="iconOnly primary" title="Add page (+)">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="stage">
+        <div class="pageNav" id="pageNav" aria-label="Page navigation">
+          <button class="btn left" id="prevPage" title="Previous page (←)" aria-label="Previous page">◀</button>
+          <div class="indicator" id="pageIndicator">1/1</div>
+          <button class="btn right" id="nextPage" title="Next page (→)" aria-label="Next page">▶</button>
+        </div>
+        <div class="book" id="book">
+          <div class="spread singleMode" id="spread">
+            <div class="pageSlot left" id="slotLeft">
+              <div class="pageMargin" id="marginLeft" aria-hidden="true"></div>
+              <div class="pageClip">
+                <div class="pageEdgeHint" aria-hidden="true"></div>
+                <canvas id="canvasLeft"></canvas>
+                <div class="pageNo" id="pageNoLeft"></div>
+              </div>
+            </div>
+
+            <div class="gutter" aria-hidden="true"></div>
+
+	            <div class="pageSlot right" id="slotRight">
+              <div class="pageMargin" id="marginRight" aria-hidden="true"></div>
+              <div class="pageClip">
+                <div class="pageEdgeHint" aria-hidden="true"></div>
+                <canvas id="canvasRight"></canvas>
+                <div class="pageNo" id="pageNoRight"></div>
+              </div>
+            </div>
+
+            <div class="flipper" id="flipper" hidden>
+              <div class="pageFace front"><canvas id="flipFront"></canvas></div>
+              <div class="pageFace back"><canvas id="flipBack"></canvas></div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <div id="toast" role="status" aria-live="polite"></div>
+
+    <div id="modalOverlay" role="dialog" aria-modal="true" aria-label="Textbox editor">
+      <div class="modal">
+        <header>
+          <strong>Textbox</strong>
+          <div class="row">
+            <label>
+              Shape
+              <div class="dropdown" id="tbShapeDd" aria-label="Textbox shape">
+                <button
+                  class="ddTrigger"
+                  type="button"
+                  id="tbShapeTrigger"
+                  aria-haspopup="listbox"
+                  aria-expanded="false"
+                  style="min-width: 178px"
+                >
+                  <span id="tbShapeLabel">Rectangle</span>
+                  <span class="caret" aria-hidden="true"></span>
+                </button>
+	                <div class="ddMenu" role="listbox" id="tbShapeMenu" aria-label="Textbox shape options">
+	                  <div class="ddItem" role="option" data-value="rect">Rectangle</div>
+	                  <div class="ddItem" role="option" data-value="round">Rounded</div>
+	                  <div class="ddItem" role="option" data-value="oval">Oval</div>
+	                  <div class="ddItem" role="option" data-value="speech">Speech Bubble</div>
+	                  <div class="ddItem" role="option" data-value="cloud">Thought Cloud</div>
+	                  <div class="ddItem" role="option" data-value="spiky">Comic Spikey</div>
+	                  <div class="ddItem" role="option" data-value="burst">Burst</div>
+	                  <div class="ddItem" role="option" data-value="diag">Diagonal</div>
+	                </div>
+	              </div>
+            </label>
+            <label title="Font size (pt)">
+              Font
+              <input id="tbFontPt" type="number" min="6" max="96" step="1" value="18" style="width: 72px" />
+            </label>
+            <label title="Border width (/20 in)">
+              Border
+              <input id="tbBorderN" type="number" min="0" max="8" step="0.1" value="1" style="width: 70px" />
+              <span class="hint">/20</span>
+            </label>
+            <label title="Textbox rotation (degrees)">
+              Rotate
+              <input id="tbRotate" type="number" min="-180" max="180" step="1" value="0" style="width: 72px" />
+              <span class="hint">°</span>
+            </label>
+            <label title="Text rotation offset (degrees)">
+              Text Rot
+              <input id="tbTextRotate" type="number" min="-180" max="180" step="1" value="0" style="width: 84px" />
+              <span class="hint">°</span>
+            </label>
+	            <div class="dropdown" id="tbBorderColorDd" aria-label="Textbox border color">
+	              <button
+	                class="ddTrigger"
+	                type="button"
+	                id="tbBorderColorTrigger"
+                aria-haspopup="listbox"
+                aria-expanded="false"
+                style="min-width: 138px"
+              >
+                <span id="tbBorderColorLabel">Black</span>
+                <span class="caret" aria-hidden="true"></span>
+              </button>
+	              <div class="ddMenu" role="listbox" id="tbBorderColorMenu" aria-label="Textbox border color options">
+	                <div class="ddItem" role="option" data-value="#000000"><span class="swatch" style="background:#000000"></span>Black</div>
+	                <div class="ddItem" role="option" data-value="#ffffff"><span class="swatch" style="background:#ffffff"></span>White</div>
+	              </div>
+	            </div>
+	            <div class="dropdown" id="tbTailDd" aria-label="Textbox tail style">
+	              <button
+	                class="ddTrigger"
+	                type="button"
+	                id="tbTailTrigger"
+	                aria-haspopup="listbox"
+	                aria-expanded="false"
+	                style="min-width: 148px"
+	              >
+	                <span id="tbTailLabel">Tail: None</span>
+	                <span class="caret" aria-hidden="true"></span>
+	              </button>
+	              <div class="ddMenu" role="listbox" id="tbTailMenu" aria-label="Textbox tail style options">
+	                <div class="ddItem" role="option" data-value="none">None</div>
+	                <div class="ddItem" role="option" data-value="triangle">Triangle</div>
+	                <div class="ddItem" role="option" data-value="dots">Thought Dots</div>
+	                <div class="ddItem" role="option" data-value="line">White Line</div>
+	                <div class="ddItem" role="option" data-value="curve">Curve</div>
+	                <div class="ddItem" role="option" data-value="zigzag">Zigzag</div>
+	              </div>
+	            </div>
+              <div class="dropdown" id="tbTailBendDd" aria-label="Tail bend direction">
+                <button
+                  class="ddTrigger"
+                  type="button"
+                  id="tbTailBendTrigger"
+                  aria-haspopup="listbox"
+                  aria-expanded="false"
+                  style="min-width: 148px"
+                >
+                  <span id="tbTailBendLabel">Curve: Right</span>
+                  <span class="caret" aria-hidden="true"></span>
+                </button>
+                <div class="ddMenu" role="listbox" id="tbTailBendMenu" aria-label="Tail bend direction options">
+                  <div class="ddItem" role="option" data-value="right">Curve: Right</div>
+                  <div class="ddItem" role="option" data-value="left">Curve: Left</div>
+                </div>
+              </div>
+	            <button id="tbOk" class="primary">Ok</button>
+	            <button id="tbDelete" class="danger">Delete</button>
+	          </div>
+	        </header>
+        <div class="content">
+          <canvas id="tbPreview" style="width: 100%; height: 120px; border-radius: 14px; border: 1px solid rgb(255 255 255 / 0.10)"></canvas>
+          <textarea id="tbText" placeholder="Type here…"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <div id="exportOverlay" role="dialog" aria-modal="true" aria-label="Export PNG">
+      <div class="modal">
+        <header>
+          <strong>Export PNG</strong>
+          <div class="row">
+            <button id="exportAll" title="Select all">All</button>
+            <button id="exportNone" title="Clear selection">None</button>
+            <button id="exportCancel" class="danger">Cancel</button>
+          </div>
+        </header>
+        <div class="content">
+          <div id="exportList" class="exportGrid" aria-label="Export selection"></div>
+          <div class="row" style="justify-content: flex-end">
+            <button id="exportDo" class="primary">Export</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="clipboardPalette" role="dialog" aria-modal="true" aria-label="Clipboard history">
+      <header>
+        <strong>Text history</strong>
+        <div class="row">
+          <button id="clipClose">Close</button>
+        </div>
+      </header>
+      <div class="items" id="clipItems"></div>
+    </div>
+
+    <input id="fileImage" type="file" accept="image/*" hidden />
+
+    <script>
+      (() => {
+        const PAGE_IN = { w: 6.875, h: 10.5 };
+        const DEFAULT_DPI = 300;
+
+        const el = {
+          spread: document.getElementById("spread"),
+          book: document.getElementById("book"),
+          toolbar: document.getElementById("toolbar"),
+          pageNav: document.getElementById("pageNav"),
+          slotLeft: document.getElementById("slotLeft"),
+          slotRight: document.getElementById("slotRight"),
+          canvasLeft: document.getElementById("canvasLeft"),
+          canvasRight: document.getElementById("canvasRight"),
+          pageNoLeft: document.getElementById("pageNoLeft"),
+          pageNoRight: document.getElementById("pageNoRight"),
+          pageIndicator: document.getElementById("pageIndicator"),
+
+          toolDivider: document.getElementById("toolDivider"),
+          toolTextbox: document.getElementById("toolTextbox"),
+
+          woodDd: document.getElementById("woodDd"),
+          woodTrigger: document.getElementById("woodTrigger"),
+          woodMenu: document.getElementById("woodMenu"),
+          woodLabel: document.getElementById("woodLabel"),
+
+          lineWidth: document.getElementById("lineWidth"),
+          lineWidthN: document.getElementById("lineWidthN"),
+          dividerColorDd: document.getElementById("dividerColorDd"),
+          dividerColorTrigger: document.getElementById("dividerColorTrigger"),
+          dividerColorMenu: document.getElementById("dividerColorMenu"),
+          dividerColorLabel: document.getElementById("dividerColorLabel"),
+
+          importImage: document.getElementById("importImage"),
+          exportScopeDd: document.getElementById("exportScopeDd"),
+          exportScopeTrigger: document.getElementById("exportScopeTrigger"),
+          exportScopeMenu: document.getElementById("exportScopeMenu"),
+          exportScopeLabel: document.getElementById("exportScopeLabel"),
+          exportPng: document.getElementById("exportPng"),
+          fileImage: document.getElementById("fileImage"),
+
+          zoom: document.getElementById("zoom"),
+          prevPage: document.getElementById("prevPage"),
+          nextPage: document.getElementById("nextPage"),
+          addPage: document.getElementById("addPage"),
+
+          toast: document.getElementById("toast"),
+
+          modalOverlay: document.getElementById("modalOverlay"),
+          tbText: document.getElementById("tbText"),
+          tbShapeDd: document.getElementById("tbShapeDd"),
+          tbShapeTrigger: document.getElementById("tbShapeTrigger"),
+          tbShapeMenu: document.getElementById("tbShapeMenu"),
+          tbShapeLabel: document.getElementById("tbShapeLabel"),
+          tbFontPt: document.getElementById("tbFontPt"),
+          tbBorderN: document.getElementById("tbBorderN"),
+          tbRotate: document.getElementById("tbRotate"),
+          tbTextRotate: document.getElementById("tbTextRotate"),
+	          tbBorderColorDd: document.getElementById("tbBorderColorDd"),
+	          tbBorderColorTrigger: document.getElementById("tbBorderColorTrigger"),
+	          tbBorderColorMenu: document.getElementById("tbBorderColorMenu"),
+	          tbBorderColorLabel: document.getElementById("tbBorderColorLabel"),
+	          tbTailDd: document.getElementById("tbTailDd"),
+	          tbTailTrigger: document.getElementById("tbTailTrigger"),
+	          tbTailMenu: document.getElementById("tbTailMenu"),
+	          tbTailLabel: document.getElementById("tbTailLabel"),
+            tbTailBendDd: document.getElementById("tbTailBendDd"),
+            tbTailBendTrigger: document.getElementById("tbTailBendTrigger"),
+            tbTailBendMenu: document.getElementById("tbTailBendMenu"),
+            tbTailBendLabel: document.getElementById("tbTailBendLabel"),
+	          tbPreview: document.getElementById("tbPreview"),
+	          tbOk: document.getElementById("tbOk"),
+	          tbDelete: document.getElementById("tbDelete"),
+
+          exportOverlay: document.getElementById("exportOverlay"),
+          exportList: document.getElementById("exportList"),
+          exportAll: document.getElementById("exportAll"),
+          exportNone: document.getElementById("exportNone"),
+          exportCancel: document.getElementById("exportCancel"),
+          exportDo: document.getElementById("exportDo"),
+
+          clipboardPalette: document.getElementById("clipboardPalette"),
+          clipItems: document.getElementById("clipItems"),
+          clipClose: document.getElementById("clipClose"),
+
+          flipper: document.getElementById("flipper"),
+          flipFront: document.getElementById("flipFront"),
+          flipBack: document.getElementById("flipBack"),
+
+          marginLeft: document.getElementById("marginLeft"),
+          marginRight: document.getElementById("marginRight"),
+        };
+
+	        const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+	        const DIVIDER_EXTENT = 0.6; // allow endpoints slightly off-page for edge-to-edge dividers
+	        const clampDividerNorm = (v) => clamp(v, -DIVIDER_EXTENT, 1 + DIVIDER_EXTENT);
+	        const dist2 = (a, b) => {
+	          const dx = a.x - b.x;
+	          const dy = a.y - b.y;
+	          return dx * dx + dy * dy;
+        };
+        const uid = () => (crypto?.randomUUID ? crypto.randomUUID() : "id_" + Math.random().toString(16).slice(2));
+        const deepClone = (value) => {
+          try {
+            if (globalThis.structuredClone) return structuredClone(value);
+          } catch {
+            // ignore and fall back
+          }
+          return JSON.parse(JSON.stringify(value));
+        };
+
+        const toast = (() => {
+          let t = null;
+          return (msg, ms = 1800) => {
+            el.toast.textContent = msg;
+            el.toast.classList.add("show");
+            clearTimeout(t);
+            t = setTimeout(() => el.toast.classList.remove("show"), ms);
+          };
+        })();
+
+	        const state = {
+	          tool: "edit", // edit | divider | textbox
+	          zoom: 1,
+	          lineWidthIn: Number(el.lineWidth.value),
+	          dividerColor: "#000000",
+	          exportScope: "page", // page | spread
+	          modalShape: "rect",
+	          activePage: 0, // 0-based
+	          activeSide: "right", // left | right (which page is "active" for import/export/paste)
+	          pages: [],
+	          selection: null, // { pageIndex, ids: string[], primaryId: string }
+	          clipboard: null, // { type, data }
+	          textHistory: [], // [{text, ts}]
+          tbDraft: null,
+          interaction: null,
+          drag: null,
+          images: new Map(), // src -> HTMLImageElement
+          lastPointer: { x: 0, y: 0 },
+        };
+
+        const WOOD_PRESETS = [
+          {
+            id: "maple",
+            label: "Light Maple",
+            vars: {
+              "--wood-top": "#f2dcc0",
+              "--wood-bottom": "#d9b48a",
+              "--wood-grain-dk": "0.10",
+              "--wood-grain-li": "0.03",
+              "--wood-streak": "160 118 75",
+              "--wood-streak-a": "0.08",
+            },
+          },
+          {
+            id: "oak",
+            label: "Warm Oak",
+            vars: {
+              "--wood-top": "#e8c79b",
+              "--wood-bottom": "#c48c55",
+              "--wood-grain-dk": "0.12",
+              "--wood-grain-li": "0.035",
+              "--wood-streak": "124 78 45",
+              "--wood-streak-a": "0.10",
+            },
+          },
+          {
+            id: "walnut",
+            label: "Dark Walnut",
+            vars: {
+              "--wood-top": "#6b4a33",
+              "--wood-bottom": "#2f2017",
+              "--wood-grain-dk": "0.16",
+              "--wood-grain-li": "0.045",
+              "--wood-streak": "20 12 8",
+              "--wood-streak-a": "0.12",
+            },
+          },
+        ];
+
+        function applyWoodPreset(id, { save = true } = {}) {
+          const preset = WOOD_PRESETS.find((p) => p.id === id) || WOOD_PRESETS[0];
+          for (const [k, v] of Object.entries(preset.vars)) document.documentElement.style.setProperty(k, v);
+          el.woodLabel.textContent = preset.label;
+          if (save) {
+            try {
+              localStorage.setItem("comicWoodPreset", preset.id);
+            } catch {
+              // ignore
+            }
+          }
+        }
+
+        // ---------- Undo / Redo ----------
+        const history = {
+          stack: [],
+          index: -1,
+          max: 80,
+          locked: false,
+          lastSig: "",
+        };
+
+	        function snapshotForHistory() {
+	          return {
+	            pages: deepClone(state.pages),
+	            activePage: state.activePage,
+	            activeSide: state.activeSide,
+	            selection: deepClone(state.selection),
+	            lineWidthIn: state.lineWidthIn,
+	            dividerColor: state.dividerColor,
+	            exportScope: state.exportScope,
+	          };
+	        }
+
+	        function pushHistory() {
+	          if (history.locked) return;
+	          const snap = snapshotForHistory();
+	          const sig = JSON.stringify(snap);
+	          if (sig === history.lastSig) return;
+
+          if (history.index < history.stack.length - 1) history.stack = history.stack.slice(0, history.index + 1);
+          history.stack.push(snap);
+          history.index = history.stack.length - 1;
+          history.lastSig = sig;
+
+	          if (history.stack.length > history.max) {
+	            history.stack.shift();
+	            history.index = Math.max(0, history.index - 1);
+	          }
+	
+	          scheduleSave();
+	        }
+
+	        // ---------- Local storage ----------
+	        const STORAGE_KEY = "gpaComicStateV1";
+	        let saveTimer = null;
+
+	        function snapshotForStorage() {
+	          return {
+	            v: 1,
+	            savedAt: Date.now(),
+	            pages: deepClone(state.pages),
+	            activePage: state.activePage,
+	            activeSide: state.activeSide,
+	            lineWidthIn: state.lineWidthIn,
+	            dividerColor: state.dividerColor,
+	            exportScope: state.exportScope,
+	            tool: state.tool,
+	            zoom: state.zoom,
+	            textHistory: deepClone(state.textHistory),
+	          };
+	        }
+
+	        function normalizeLoadedPages(pages) {
+	          const out = Array.isArray(pages) ? pages : [];
+	          if (out.length === 0) out.push(newPage());
+	          // Enforce: cover + pairs => odd length and at least 1.
+	          if (out.length % 2 === 0) out.push(newPage());
+	          if (out.length === 2) out.push(newPage());
+	          // Ensure page shape.
+	          for (const p of out) {
+	            if (!p || typeof p !== "object") continue;
+	            if (!Array.isArray(p.elements)) p.elements = [];
+	            if (!("background" in p)) p.background = null;
+	          }
+	          return out;
+	        }
+
+	        function saveToStorageNow() {
+	          try {
+	            const snap = snapshotForStorage();
+	            localStorage.setItem(STORAGE_KEY, JSON.stringify(snap));
+	          } catch {
+	            // ignore
+	          }
+	        }
+
+	        function scheduleSave() {
+	          if (history.locked) return;
+	          clearTimeout(saveTimer);
+	          saveTimer = setTimeout(saveToStorageNow, 350);
+	        }
+
+	        function loadFromStorage() {
+	          try {
+	            const raw = localStorage.getItem(STORAGE_KEY);
+	            if (!raw) return false;
+	            const snap = JSON.parse(raw);
+	            if (!snap || snap.v !== 1) return false;
+	            state.pages = normalizeLoadedPages(snap.pages);
+	            const total = state.pages.length;
+	            const requested = Number(snap.activePage ?? 0);
+	            if (total <= 1 || requested <= 0) state.activePage = 0;
+	            else {
+	              let start = clamp(requested, 1, Math.max(1, total - 2));
+	              if (start % 2 === 0) start -= 1;
+	              state.activePage = start;
+	            }
+	            state.activeSide = snap.activeSide === "left" ? "left" : "right";
+	            if (state.activePage <= 0) state.activeSide = "right";
+	            state.lineWidthIn = Number(snap.lineWidthIn ?? state.lineWidthIn);
+	            state.dividerColor = String(snap.dividerColor ?? state.dividerColor);
+	            state.exportScope = snap.exportScope === "spread" ? "spread" : "page";
+	            state.tool = snap.tool === "divider" ? "divider" : snap.tool === "textbox" ? "textbox" : "edit";
+	            state.zoom = clamp(Number(snap.zoom ?? 1), 0.4, 2.0);
+	            state.textHistory = Array.isArray(snap.textHistory) ? snap.textHistory.slice(0, 18) : [];
+	            state.selection = null;
+
+	            // reflect UI
+	            el.lineWidth.value = String(state.lineWidthIn);
+	            el.lineWidthN.value = String(Math.round(state.lineWidthIn * 200) / 10);
+	            syncDividerColorUi(state.dividerColor);
+	            syncExportScopeUi(state.exportScope);
+	            document.documentElement.style.setProperty("--zoom", String(state.zoom));
+	            el.zoom.value = String(state.zoom);
+	            return true;
+	          } catch {
+	            return false;
+	          }
+	        }
+
+	        function applyHistorySnapshot(snap) {
+	          history.locked = true;
+	          try {
+	            state.pages = deepClone(snap.pages || []);
+	            ensureMinPages();
+	            const total = state.pages.length;
+	            const requested = Number(snap.activePage ?? 0);
+	            if (total <= 1 || requested <= 0) state.activePage = 0;
+	            else {
+	              let start = clamp(requested, 1, Math.max(1, total - 2));
+	              if (start % 2 === 0) start -= 1;
+	              state.activePage = start;
+	            }
+	            state.activeSide = snap.activeSide === "left" ? "left" : "right";
+	            if (state.activePage <= 0) state.activeSide = "right";
+	            state.selection = normalizeSelection(snap.selection);
+	            state.lineWidthIn = Number(snap.lineWidthIn ?? state.lineWidthIn);
+	            state.dividerColor = String(snap.dividerColor ?? state.dividerColor);
+	            state.exportScope = snap.exportScope === "spread" ? "spread" : "page";
+
+            el.lineWidth.value = String(state.lineWidthIn);
+            el.lineWidthN.value = String(Math.round(state.lineWidthIn * 200) / 10);
+            syncDividerColorUi(state.dividerColor);
+            syncExportScopeUi(state.exportScope);
+            updatePageFit();
+	          } finally {
+	            history.locked = false;
+	          }
+	          scheduleSave();
+	          render();
+	        }
+
+        function undo() {
+          if (history.index <= 0) return toast("Nothing to undo", 900);
+          history.index -= 1;
+          applyHistorySnapshot(history.stack[history.index]);
+        }
+
+        function redo() {
+          if (history.index >= history.stack.length - 1) return toast("Nothing to redo", 900);
+          history.index += 1;
+          applyHistorySnapshot(history.stack[history.index]);
+        }
+
+        function newPage() {
+          return {
+            id: uid(),
+            background: null, // { src, scope: "page"|"spread" }
+            elements: [],
+          };
+        }
+
+        function ensureMinPages() {
+          if (state.pages.length === 0) state.pages.push(newPage());
+        }
+
+	        function spreadForActive() {
+	          const total = state.pages.length;
+	          // Reader's spreads: 1, 2-3, 4-5, 6-7...
+	          // Internally (0-based): cover is index 0 alone; spreads start at 1 and step by 2.
+	          if (total <= 0) return { mode: "cover", left: null, right: null, activeSide: "right" };
+	          if (total === 1 || state.activePage <= 0) return { mode: "cover", left: null, right: 0, activeSide: "right" };
+	          let start = clamp(Number(state.activePage || 1), 1, Math.max(1, total - 2));
+	          if (start % 2 === 0) start -= 1; // enforce odd start
+	          const left = start;
+	          const right = start + 1 < total ? start + 1 : null;
+	          const activeSide = state.activeSide === "left" && left != null ? "left" : "right";
+	          return { mode: "spread", left, right, activeSide };
+	        }
+
+        function setTool(next) {
+          state.tool = next === "edit" ? "edit" : next === state.tool ? "edit" : next;
+          el.toolDivider.setAttribute("aria-pressed", String(state.tool === "divider"));
+          el.toolTextbox.setAttribute("aria-pressed", String(state.tool === "textbox"));
+          toast(state.tool === "edit" ? "Edit mode" : state.tool === "divider" ? "Divider tool" : "Textbox tool", 900);
+        }
+
+	        const DIVIDER_COLORS = [
+	          { value: "#000000", label: "Black" },
+	          { value: "#ffffff", label: "White" },
+	        ];
+
+        function labelForDividerColor(value) {
+          const v = String(value || "").toLowerCase();
+          const found = DIVIDER_COLORS.find((c) => c.value.toLowerCase() === v);
+          return found?.label ?? "Custom";
+        }
+
+        function syncDividerColorUi(value) {
+          state.dividerColor = value;
+          el.dividerColorLabel.textContent = labelForDividerColor(value);
+          const items = el.dividerColorMenu.querySelectorAll(".ddItem[data-value]");
+          for (const it of items) {
+            const on = String(it.getAttribute("data-value") || "").toLowerCase() === String(value || "").toLowerCase();
+            it.setAttribute("aria-selected", on ? "true" : "false");
+          }
+        }
+
+	        function setDividerColor(value, { applyToSelection = true, renderNow = true } = {}) {
+	          const v = String(value || "#000000");
+	          syncDividerColorUi(v);
+	          let applied = false;
+          if (applyToSelection && state.selection) {
+            const s = state.selection;
+            const page = state.pages[s.pageIndex];
+            if (page) {
+              for (const id of s.ids) {
+                const it = page.elements.find((x) => x.id === id);
+                if (it && it.type === "divider") {
+                  it.color = v;
+                  applied = true;
+                }
+              }
+            }
+          }
+          // If no divider is selected, apply to visible dividers so the change is obvious.
+          if (!applied) {
+            const sp = spreadForActive();
+            for (const pageIndex of [sp.left, sp.right]) {
+              if (pageIndex == null) continue;
+              const page = state.pages[pageIndex];
+              if (!page) continue;
+              for (const it of page.elements) {
+                if (it.type === "divider") it.color = v;
+              }
+            }
+          }
+          pushHistory();
+          if (renderNow) render();
+        }
+
+        function syncExportScopeUi(value) {
+          state.exportScope = value === "spread" ? "spread" : "page";
+          el.exportScopeLabel.textContent = state.exportScope === "spread" ? "Spread PNG" : "Page PNG";
+          const items = el.exportScopeMenu.querySelectorAll(".ddItem[data-value]");
+          for (const it of items) {
+            const on = String(it.getAttribute("data-value") || "") === state.exportScope;
+            it.setAttribute("aria-selected", on ? "true" : "false");
+          }
+        }
+
+	        const TB_SHAPES = [
+	          { value: "rect", label: "Rectangle" },
+	          { value: "round", label: "Rounded" },
+	          { value: "oval", label: "Oval" },
+	          { value: "speech", label: "Speech Bubble" },
+	          { value: "cloud", label: "Thought Cloud" },
+	          { value: "spiky", label: "Comic Spikey" },
+	          { value: "burst", label: "Burst" },
+	          { value: "diag", label: "Diagonal" },
+	        ];
+	
+	        const TB_TAIL_STYLES = [
+	          { value: "none", label: "Tail: None" },
+	          { value: "triangle", label: "Tail: Triangle" },
+	          { value: "dots", label: "Tail: Thought Dots" },
+	          { value: "line", label: "Tail: White Line" },
+	          { value: "curve", label: "Tail: Curve" },
+	          { value: "zigzag", label: "Tail: Zigzag" },
+	        ];
+
+          const TB_TAIL_BENDS = [
+            { value: "right", label: "Curve: Right" },
+            { value: "left", label: "Curve: Left" },
+          ];
+
+	        const TB_BORDER_COLORS = [
+	          { value: "#000000", label: "Black" },
+	          { value: "#ffffff", label: "White" },
+	        ];
+
+	        function labelForTbBorderColor(value) {
+	          const v = String(value || "").toLowerCase();
+	          const found = TB_BORDER_COLORS.find((c) => c.value.toLowerCase() === v);
+	          return found?.label ?? "Custom";
+	        }
+
+	        function syncTbBorderColorUi(value) {
+	          const v = String(value || "#000000");
+	          el.tbBorderColorLabel.textContent = labelForTbBorderColor(v);
+	          const items = el.tbBorderColorMenu.querySelectorAll(".ddItem[data-value]");
+	          for (const it of items) {
+	            const on = String(it.getAttribute("data-value") || "").toLowerCase() === v.toLowerCase();
+	            it.setAttribute("aria-selected", on ? "true" : "false");
+	          }
+	        }
+
+	        function setTbBorderColor(value) {
+	          const v = String(value || "#000000");
+	          if (state.tbDraft) state.tbDraft.stroke = v;
+	          syncTbBorderColorUi(v);
+	          if (el.modalOverlay.classList.contains("show")) updateTextboxPreview();
+	        }
+	
+	        function labelForTbTailStyle(value) {
+	          const v = String(value || "none");
+	          const found = TB_TAIL_STYLES.find((t) => t.value === v);
+	          return found?.label ?? "Tail";
+	        }
+	
+	        function syncTbTailUi(value) {
+	          const v = String(value || "none");
+	          if (state.tbDraft && el.modalOverlay.classList.contains("show")) state.tbDraft.tailStyle = v;
+	          el.tbTailLabel.textContent = labelForTbTailStyle(v);
+	          const items = el.tbTailMenu.querySelectorAll(".ddItem[data-value]");
+	          for (const it of items) {
+	            const on = String(it.getAttribute("data-value") || "") === v;
+	            it.setAttribute("aria-selected", on ? "true" : "false");
+	          }
+	          if (el.modalOverlay.classList.contains("show")) updateTextboxPreview();
+	        }
+
+          function labelForTbTailBend(value) {
+            const v = String(value || "right");
+            const found = TB_TAIL_BENDS.find((t) => t.value === v);
+            return found?.label ?? "Curve";
+          }
+
+          function syncTbTailBendUi(value) {
+            const v = String(value || "right");
+            if (state.tbDraft && el.modalOverlay.classList.contains("show")) state.tbDraft.tailBend = v;
+            el.tbTailBendLabel.textContent = labelForTbTailBend(v);
+            const items = el.tbTailBendMenu.querySelectorAll(".ddItem[data-value]");
+            for (const it of items) {
+              const on = String(it.getAttribute("data-value") || "") === v;
+              it.setAttribute("aria-selected", on ? "true" : "false");
+            }
+            if (el.modalOverlay.classList.contains("show")) updateTextboxPreview();
+          }
+
+	        function syncTbShapeUi(value) {
+	          const v = String(value || "rect");
+	          state.modalShape = v;
+	          if (state.tbDraft && el.modalOverlay.classList.contains("show")) {
+	            state.tbDraft.shape = v;
+	            const defTail = v === "speech" ? "triangle" : v === "cloud" ? "dots" : null;
+	            if (defTail && (!state.tbDraft.tailStyle || state.tbDraft.tailStyle === "none")) {
+	              state.tbDraft.tailStyle = defTail;
+	              syncTbTailUi(defTail);
+	            }
+	          }
+	          const found = TB_SHAPES.find((s) => s.value === v);
+	          el.tbShapeLabel.textContent = found?.label ?? "Shape";
+	          const items = el.tbShapeMenu.querySelectorAll(".ddItem[data-value]");
+	          for (const it of items) {
+            const on = String(it.getAttribute("data-value") || "") === v;
+            it.setAttribute("aria-selected", on ? "true" : "false");
+          }
+          if (el.modalOverlay.classList.contains("show")) updateTextboxPreview();
+        }
+
+        function normalizeSelection(sel) {
+          if (!sel) return null;
+          const pageIndex = sel.pageIndex;
+          if (pageIndex == null) return null;
+          if (Array.isArray(sel.ids)) {
+            const ids = sel.ids.filter(Boolean);
+            if (ids.length === 0) return null;
+            const primaryId = sel.primaryId && ids.includes(sel.primaryId) ? sel.primaryId : ids[0];
+            return { pageIndex, ids, primaryId };
+          }
+          if (sel.id) return { pageIndex, ids: [sel.id], primaryId: sel.id };
+          return null;
+        }
+
+        function selectionIds(sel = state.selection) {
+          const n = normalizeSelection(sel);
+          return n ? n.ids : [];
+        }
+
+        function selectionPrimaryId(sel = state.selection) {
+          const n = normalizeSelection(sel);
+          return n ? n.primaryId : null;
+        }
+
+        function setSelection(sel) {
+          state.selection = normalizeSelection(sel);
+          const s = state.selection;
+          if (s) {
+            const page = state.pages[s.pageIndex];
+            const selected = s.ids.map((id) => page?.elements.find((x) => x.id === id)).filter(Boolean);
+            const dividers = selected.filter((x) => x.type === "divider");
+            if (dividers.length > 0) {
+              const colors = new Set(dividers.map((d) => String(d.color || "").toLowerCase()));
+              if (colors.size === 1) syncDividerColorUi(dividers[0].color);
+              else {
+                el.dividerColorLabel.textContent = "Mixed";
+                const items = el.dividerColorMenu.querySelectorAll(".ddItem[data-value]");
+                for (const it of items) it.setAttribute("aria-selected", "false");
+              }
+            } else {
+              // Keep the dropdown reflecting the current default divider color.
+              syncDividerColorUi(state.dividerColor);
+            }
+          } else {
+            // Clear mixed label when nothing is selected.
+            syncDividerColorUi(state.dividerColor);
+          }
+          render();
+        }
+
+        function getActivePageIndexBySide(side) {
+          const sp = spreadForActive();
+          if (side === "left") return sp.left;
+          return sp.right;
+        }
+
+        function getCanvasBySide(side) {
+          return side === "left" ? el.canvasLeft : el.canvasRight;
+        }
+
+        function canvasCssSize(canvas) {
+          return canvas._cssSize ?? { w: canvas.clientWidth, h: canvas.clientHeight };
+        }
+
+        function toCanvasPoint(canvas, ev) {
+          const rect = canvas.getBoundingClientRect();
+          const x = ev.clientX - rect.left;
+          const y = ev.clientY - rect.top;
+          return { x, y };
+        }
+
+        function pxPerIn(canvas) {
+          const { w } = canvasCssSize(canvas);
+          return w / PAGE_IN.w;
+        }
+
+        function normToPx(canvas, p) {
+          const { w, h } = canvasCssSize(canvas);
+          return { x: p.x * w, y: p.y * h };
+        }
+
+        function pxToNorm(canvas, p) {
+          const { w, h } = canvasCssSize(canvas);
+          if (!w || !h) return { x: 0, y: 0 };
+          return { x: p.x / w, y: p.y / h };
+        }
+
+        function loadImage(src) {
+          if (state.images.has(src)) return state.images.get(src);
+          const img = new Image();
+          img.decoding = "async";
+          img.src = src;
+          state.images.set(src, img);
+          img.onload = () => render();
+          return img;
+        }
+
+        function drawImageCover(ctx, img, dx, dy, dw, dh) {
+          const iw = img.naturalWidth || img.width;
+          const ih = img.naturalHeight || img.height;
+          if (!iw || !ih) return;
+          const s = Math.max(dw / iw, dh / ih);
+          const w = iw * s;
+          const h = ih * s;
+          const x = dx + (dw - w) / 2;
+          const y = dy + (dh - h) / 2;
+          ctx.drawImage(img, x, y, w, h);
+        }
+
+        function drawSpreadBackground(canvas, side, bg) {
+          const ctx = canvas.getContext("2d");
+          const { w, h } = canvasCssSize(canvas);
+          if (!bg?.src) return;
+          const img = loadImage(bg.src);
+          if (!img.complete) return;
+          const spreadW = w * 2;
+          const spreadH = h;
+          const iw = img.naturalWidth || img.width;
+          const ih = img.naturalHeight || img.height;
+          if (!iw || !ih) return;
+          const s = Math.max(spreadW / iw, spreadH / ih);
+          const dw = iw * s;
+          const dh = ih * s;
+          const dx = (spreadW - dw) / 2;
+          const dy = (spreadH - dh) / 2;
+          const offsetX = side === "left" ? 0 : -w;
+          ctx.save();
+          ctx.translate(offsetX, 0);
+          ctx.drawImage(img, dx, dy, dw, dh);
+          ctx.restore();
+        }
+
+        function clearAndPaper(ctx, canvas) {
+          const { w, h } = canvasCssSize(canvas);
+          ctx.clearRect(0, 0, w, h);
+          ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--paper") || "#fbfbf8";
+          ctx.fillRect(0, 0, w, h);
+        }
+
+        function pointToSegmentProjection(p, a, b) {
+          const abx = b.x - a.x;
+          const aby = b.y - a.y;
+          const ab2 = abx * abx + aby * aby;
+          if (ab2 === 0) return { t: 0, q: { x: a.x, y: a.y } };
+          const apx = p.x - a.x;
+          const apy = p.y - a.y;
+          let t = (apx * abx + apy * aby) / ab2;
+          t = clamp(t, 0, 1);
+          return { t, q: { x: a.x + t * abx, y: a.y + t * aby } };
+        }
+
+        // Clips a segment to the unit rectangle [0..1]x[0..1] (Liang-Barsky)
+        function clipSegmentToUnitRect(a, b) {
+          const edgeLeft = 0;
+          const edgeRight = 1;
+          const edgeBottom = 0;
+          const edgeTop = 1;
+          let t0 = 0;
+          let t1 = 1;
+          const xdelta = b.x - a.x;
+          const ydelta = b.y - a.y;
+          let p = 0;
+          let q = 0;
+          let r = 0;
+
+          for (let edge = 0; edge < 4; edge++) {
+            if (edge === 0) {
+              p = -xdelta;
+              q = -(edgeLeft - a.x);
+            }
+            if (edge === 1) {
+              p = xdelta;
+              q = edgeRight - a.x;
+            }
+            if (edge === 2) {
+              p = -ydelta;
+              q = -(edgeBottom - a.y);
+            }
+            if (edge === 3) {
+              p = ydelta;
+              q = edgeTop - a.y;
+            }
+
+            if (p === 0) {
+              if (q < 0) return null;
+              continue;
+            }
+
+            r = q / p;
+            if (p < 0) {
+              if (r > t1) return null;
+              if (r > t0) t0 = r;
+            } else if (p > 0) {
+              if (r < t0) return null;
+              if (r < t1) t1 = r;
+            }
+          }
+
+          return {
+            a: { x: a.x + t0 * xdelta, y: a.y + t0 * ydelta },
+            b: { x: a.x + t1 * xdelta, y: a.y + t1 * ydelta },
+          };
+        }
+
+        function renderTextboxShapePath(ctx, rect, shape) {
+          const { x, y, w, h } = rect;
+          ctx.beginPath();
+          if (shape === "oval") {
+            ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+            return;
+          }
+          if (shape === "round") {
+            const r = Math.min(w, h) * 0.14;
+            const rr = Math.max(4, r);
+            ctx.moveTo(x + rr, y);
+            ctx.lineTo(x + w - rr, y);
+            ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+            ctx.lineTo(x + w, y + h - rr);
+            ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+            ctx.lineTo(x + rr, y + h);
+            ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+            ctx.lineTo(x, y + rr);
+            ctx.quadraticCurveTo(x, y, x + rr, y);
+            return;
+          }
+	          if (shape === "diag") {
+	            const cut = Math.min(w, h) * 0.18;
+	            ctx.moveTo(x + cut, y);
+	            ctx.lineTo(x + w, y);
+	            ctx.lineTo(x + w - cut, y + h);
+	            ctx.lineTo(x, y + h);
+	            ctx.closePath();
+	            return;
+	          }
+	          if (shape === "speech") {
+	            const rr = Math.max(6, Math.min(w, h) * 0.22);
+	            ctx.moveTo(x + rr, y);
+	            ctx.lineTo(x + w - rr, y);
+	            ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+	            ctx.lineTo(x + w, y + h - rr);
+	            ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+	            ctx.lineTo(x + rr, y + h);
+	            ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+	            ctx.lineTo(x, y + rr);
+	            ctx.quadraticCurveTo(x, y, x + rr, y);
+	            ctx.closePath();
+	            return;
+	          }
+	          if (shape === "cloud") {
+	            // "Fluffy" cloud using 6 beziers (normalized to the rect).
+	            ctx.moveTo(x + w * 0.28, y + h * 0.42);
+	            ctx.bezierCurveTo(x + w * 0.12, y + h * 0.50, x + w * 0.12, y + h * 0.74, x + w * 0.34, y + h * 0.74);
+	            ctx.bezierCurveTo(x + w * 0.38, y + h * 0.90, x + w * 0.60, y + h * 0.92, x + w * 0.66, y + h * 0.76);
+	            ctx.bezierCurveTo(x + w * 0.88, y + h * 0.76, x + w * 0.90, y + h * 0.56, x + w * 0.78, y + h * 0.50);
+	            ctx.bezierCurveTo(x + w * 0.86, y + h * 0.30, x + w * 0.74, y + h * 0.16, x + w * 0.62, y + h * 0.28);
+	            ctx.bezierCurveTo(x + w * 0.56, y + h * 0.10, x + w * 0.36, y + h * 0.14, x + w * 0.40, y + h * 0.30);
+	            ctx.bezierCurveTo(x + w * 0.30, y + h * 0.14, x + w * 0.18, y + h * 0.26, x + w * 0.28, y + h * 0.42);
+	            ctx.closePath();
+	            return;
+	          }
+	          if (shape === "spiky") {
+	            const cx = x + w / 2;
+	            const cy = y + h / 2;
+	            const rx = w / 2;
+	            const ry = h / 2;
+	            const spikes = clamp(Math.round((rx + ry) / 10) * 2, 18, 36);
+	            const ellipseR = (a) => {
+	              const ca = Math.cos(a);
+	              const sa = Math.sin(a);
+	              const den = Math.sqrt((ry * ca) ** 2 + (rx * sa) ** 2);
+	              return den > 0.0001 ? (rx * ry) / den : Math.min(rx, ry);
+	            };
+	            for (let i = 0; i < spikes; i++) {
+	              const a = (i / spikes) * Math.PI * 2;
+	              const base = ellipseR(a);
+	              const wave = 0.08 * Math.sin(a * 5) + 0.06 * Math.sin(a * 11);
+	              const amp = i % 2 === 0 ? 0.22 : -0.08;
+	              const r = base * (1 + amp + wave);
+	              const px = cx + Math.cos(a) * r;
+	              const py = cy + Math.sin(a) * r;
+	              if (i === 0) ctx.moveTo(px, py);
+	              else ctx.lineTo(px, py);
+	            }
+	            ctx.closePath();
+	            return;
+	          }
+	          if (shape === "burst") {
+	            const cx = x + w / 2;
+	            const cy = y + h / 2;
+	            const rx = w / 2;
+	            const ry = h / 2;
+	            const spikes = clamp(Math.round((rx + ry) / 8) * 2, 24, 48);
+	            const ellipseR = (a) => {
+	              const ca = Math.cos(a);
+	              const sa = Math.sin(a);
+	              const den = Math.sqrt((ry * ca) ** 2 + (rx * sa) ** 2);
+	              return den > 0.0001 ? (rx * ry) / den : Math.min(rx, ry);
+	            };
+	            for (let i = 0; i < spikes; i++) {
+	              const a = (i / spikes) * Math.PI * 2;
+	              const base = ellipseR(a);
+	              const wave = 0.12 * Math.sin(a * 7) + 0.09 * Math.sin(a * 15);
+	              const amp = i % 2 === 0 ? 0.34 : -0.12;
+	              const r = base * (1 + amp + wave);
+	              const px = cx + Math.cos(a) * r;
+	              const py = cy + Math.sin(a) * r;
+	              if (i === 0) ctx.moveTo(px, py);
+	              else ctx.lineTo(px, py);
+	            }
+	            ctx.closePath();
+	            return;
+	          }
+          // default rect
+          ctx.rect(x, y, w, h);
+        }
+
+        function wrapLines(ctx, text, maxW) {
+          const paragraphs = String(text ?? "").split("\n");
+          const out = [];
+          for (const para of paragraphs) {
+            const words = para.split(/\s+/).filter(Boolean);
+            if (words.length === 0) {
+              out.push("");
+              continue;
+            }
+            let line = words[0];
+            for (let i = 1; i < words.length; i++) {
+              const test = line + " " + words[i];
+              if (ctx.measureText(test).width <= maxW) line = test;
+              else {
+                out.push(line);
+                line = words[i];
+              }
+            }
+            out.push(line);
+          }
+          return out;
+        }
+
+	        function drawTextboxText(ctx, text, rect, pad, fontPx, { center = true } = {}) {
+	          const maxW = Math.max(0, rect.w - pad * 2);
+	          const lineH = fontPx * 1.25;
+	          const lines = wrapLines(ctx, text, maxW);
+	          const widths = lines.map((l) => ctx.measureText(l).width);
+          const contentH = lines.length * lineH;
+
+          let startY = rect.y + pad;
+          if (center) {
+            startY = rect.y + (rect.h - contentH) / 2;
+            startY = clamp(startY, rect.y + pad, rect.y + rect.h - pad - contentH);
+          }
+
+          ctx.save();
+          ctx.textBaseline = "top";
+          ctx.textAlign = center ? "center" : "left";
+          for (let i = 0; i < lines.length; i++) {
+            const x = center ? rect.x + rect.w / 2 : rect.x + pad;
+            ctx.fillText(lines[i], x, startY + i * lineH);
+          }
+          ctx.restore();
+
+	          return {
+	            lines,
+	            widths,
+	            maxLineW: widths.length ? Math.max(...widths) : 0,
+	            contentH,
+	            lineH,
+	            pad,
+	          };
+	        }
+
+	        function measureTextboxText(ctx, text, rect, pad, fontPx) {
+	          const maxW = Math.max(0, rect.w - pad * 2);
+	          const lineH = fontPx * 1.25;
+	          const lines = wrapLines(ctx, text, maxW);
+	          const widths = lines.map((l) => ctx.measureText(l).width);
+	          const contentH = lines.length * lineH;
+	          return {
+	            lines,
+	            widths,
+	            maxLineW: widths.length ? Math.max(...widths) : 0,
+	            contentH,
+	            lineH,
+	            pad,
+	          };
+	        }
+
+	        function computeTextboxAutofitNorm({ wNorm, hNorm, text, fontPt }) {
+	          const baseWIn = clamp(Number(wNorm || 0), 0.02, 1) * PAGE_IN.w;
+	          const baseHIn = clamp(Number(hNorm || 0), 0.02, 1) * PAGE_IN.h;
+	          const ppi = DEFAULT_DPI;
+	          const ctx = (state._measureCtx ??= (() => {
+	            const c = document.createElement("canvas");
+	            c.width = 16;
+	            c.height = 16;
+	            return c.getContext("2d");
+	          })());
+	          const fontPx = (Number(fontPt || 18) / 72) * ppi;
+	          ctx.font = `${Math.max(10, fontPx)}px ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial`;
+	          const padPx = Math.max(10, 0.08 * ppi);
+	          let rw = baseWIn * ppi;
+	          let rh = baseHIn * ppi;
+	          const maxW = PAGE_IN.w * ppi;
+	          const maxH = PAGE_IN.h * ppi;
+
+	          for (let i = 0; i < 6; i++) {
+	            const m = measureTextboxText(ctx, text, { x: 0, y: 0, w: rw, h: rh }, padPx, fontPx);
+	            const needW = m.maxLineW + padPx * 2;
+	            const needH = m.contentH + padPx * 2;
+	            let grew = false;
+	            if (needW > rw + 0.5) {
+	              rw = Math.min(Math.max(needW, rw), maxW);
+	              grew = true;
+	            }
+	            if (needH > rh + 0.5) {
+	              rh = Math.min(Math.max(needH, rh), maxH);
+	              grew = true;
+	            }
+	            if (!grew) break;
+	          }
+
+	          const fitWIn = rw / ppi;
+	          const fitHIn = rh / ppi;
+	          return {
+	            wNorm: clamp(fitWIn / PAGE_IN.w, 0.02, 1),
+	            hNorm: clamp(fitHIn / PAGE_IN.h, 0.02, 1),
+	          };
+	        }
+
+	        function nearestPointOnRectPerimeter(rect, p) {
+	          const left = rect.x;
+	          const top = rect.y;
+	          const right = rect.x + rect.w;
+	          const bottom = rect.y + rect.h;
+	          const cx = clamp(p.x, left, right);
+	          const cy = clamp(p.y, top, bottom);
+	          const dl = Math.abs(cx - left);
+	          const dr = Math.abs(cx - right);
+	          const dt = Math.abs(cy - top);
+	          const db = Math.abs(cy - bottom);
+	          const m = Math.min(dl, dr, dt, db);
+	          if (m === dt) return { x: cx, y: top };
+	          if (m === db) return { x: cx, y: bottom };
+	          if (m === dl) return { x: left, y: cy };
+	          return { x: right, y: cy };
+	        }
+
+          const degToRad = (deg) => (Number(deg || 0) * Math.PI) / 180;
+
+          function rotatePoint(p, rad) {
+            const c = Math.cos(rad);
+            const s = Math.sin(rad);
+            return { x: p.x * c - p.y * s, y: p.x * s + p.y * c };
+          }
+
+          function cubicBezierPoint(p0, p1, p2, p3, t) {
+            const u = 1 - t;
+            const tt = t * t;
+            const uu = u * u;
+            const uuu = uu * u;
+            const ttt = tt * t;
+            return {
+              x: uuu * p0.x + 3 * uu * t * p1.x + 3 * u * tt * p2.x + ttt * p3.x,
+              y: uuu * p0.y + 3 * uu * t * p1.y + 3 * u * tt * p2.y + ttt * p3.y,
+            };
+          }
+
+          function sampleCubicBezier(out, p0, p1, p2, p3, steps) {
+            const n = Math.max(3, steps | 0);
+            for (let i = 0; i <= n; i++) {
+              const t = i / n;
+              out.push(cubicBezierPoint(p0, p1, p2, p3, t));
+            }
+          }
+
+          function textboxOutlinePointsLocal(shape, w, h) {
+            const out = [];
+            const rx = w / 2;
+            const ry = h / 2;
+            if (shape === "oval") {
+              const n = clamp(Math.round((rx + ry) / 6) * 2, 32, 80);
+              for (let i = 0; i < n; i++) {
+                const a = (i / n) * Math.PI * 2;
+                out.push({ x: Math.cos(a) * rx, y: Math.sin(a) * ry });
+              }
+              return out;
+            }
+            if (shape === "round" || shape === "speech") {
+              const rr = shape === "speech" ? Math.max(6, Math.min(w, h) * 0.22) : Math.max(4, Math.min(w, h) * 0.14);
+              const innerW = Math.max(0, w - rr * 2);
+              const innerH = Math.max(0, h - rr * 2);
+              const halfInnerW = innerW / 2;
+              const halfInnerH = innerH / 2;
+              const n = clamp(Math.round((rx + ry) / 5) * 2, 40, 96);
+              for (let i = 0; i < n; i++) {
+                const a = (i / n) * Math.PI * 2;
+                let x = rr * Math.cos(a);
+                let y = rr * Math.sin(a);
+                x += Math.sign(x) * halfInnerW;
+                y += Math.sign(y) * halfInnerH;
+                out.push({ x, y });
+              }
+              return out;
+            }
+            if (shape === "diag") {
+              const cut = Math.min(w, h) * 0.18;
+              out.push({ x: -rx + cut, y: -ry });
+              out.push({ x: rx, y: -ry });
+              out.push({ x: rx - cut, y: ry });
+              out.push({ x: -rx, y: ry });
+              return out;
+            }
+            if (shape === "cloud") {
+              // 6 connected cubic beziers, matching renderTextboxShapePath()
+              const x0 = -rx;
+              const y0 = -ry;
+              const p0 = { x: x0 + w * 0.28, y: y0 + h * 0.42 };
+              const segs = [
+                [{ x: x0 + w * 0.12, y: y0 + h * 0.50 }, { x: x0 + w * 0.12, y: y0 + h * 0.74 }, { x: x0 + w * 0.34, y: y0 + h * 0.74 }],
+                [{ x: x0 + w * 0.38, y: y0 + h * 0.90 }, { x: x0 + w * 0.60, y: y0 + h * 0.92 }, { x: x0 + w * 0.66, y: y0 + h * 0.76 }],
+                [{ x: x0 + w * 0.88, y: y0 + h * 0.76 }, { x: x0 + w * 0.90, y: y0 + h * 0.56 }, { x: x0 + w * 0.78, y: y0 + h * 0.50 }],
+                [{ x: x0 + w * 0.86, y: y0 + h * 0.30 }, { x: x0 + w * 0.74, y: y0 + h * 0.16 }, { x: x0 + w * 0.62, y: y0 + h * 0.28 }],
+                [{ x: x0 + w * 0.56, y: y0 + h * 0.10 }, { x: x0 + w * 0.36, y: y0 + h * 0.14 }, { x: x0 + w * 0.40, y: y0 + h * 0.30 }],
+                [{ x: x0 + w * 0.30, y: y0 + h * 0.14 }, { x: x0 + w * 0.18, y: y0 + h * 0.26 }, { x: x0 + w * 0.28, y: y0 + h * 0.42 }],
+              ];
+              let cur = p0;
+              for (const [c1, c2, p3] of segs) {
+                sampleCubicBezier(out, cur, c1, c2, p3, 10);
+                cur = p3;
+              }
+              return out;
+            }
+            if (shape === "spiky" || shape === "burst") {
+              const spikes =
+                shape === "spiky"
+                  ? clamp(Math.round((rx + ry) / 10) * 2, 18, 36)
+                  : clamp(Math.round((rx + ry) / 8) * 2, 24, 48);
+              const ellipseR = (a) => {
+                const ca = Math.cos(a);
+                const sa = Math.sin(a);
+                const den = Math.sqrt((ry * ca) ** 2 + (rx * sa) ** 2);
+                return den > 0.0001 ? (rx * ry) / den : Math.min(rx, ry);
+              };
+              for (let i = 0; i < spikes; i++) {
+                const a = (i / spikes) * Math.PI * 2;
+                const base = ellipseR(a);
+                const wave = shape === "spiky" ? 0.08 * Math.sin(a * 5) + 0.06 * Math.sin(a * 11) : 0.12 * Math.sin(a * 7) + 0.09 * Math.sin(a * 15);
+                const amp = i % 2 === 0 ? (shape === "spiky" ? 0.22 : 0.34) : (shape === "spiky" ? -0.08 : -0.12);
+                const r = base * (1 + amp + wave);
+                out.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+              }
+              return out;
+            }
+            // default rect
+            out.push({ x: -rx, y: -ry }, { x: rx, y: -ry }, { x: rx, y: ry }, { x: -rx, y: ry });
+            return out;
+          }
+
+          function textboxOutlinePointsPx(it, rectPx) {
+            const rot = degToRad(it.rotDeg ?? 0);
+            const local = textboxOutlinePointsLocal(String(it.shape || "rect"), rectPx.w, rectPx.h);
+            const cx = rectPx.x + rectPx.w / 2;
+            const cy = rectPx.y + rectPx.h / 2;
+            const c = Math.cos(rot);
+            const s = Math.sin(rot);
+            const out = [];
+            for (const p of local) out.push({ x: cx + p.x * c - p.y * s, y: cy + p.x * s + p.y * c });
+            return out;
+          }
+
+          function nearestPointOnTextboxShapePerimeter(it, rectPx, targetPx) {
+            const pts = textboxOutlinePointsPx(it, rectPx);
+            if (pts.length === 0) return nearestPointOnRectPerimeter(rectPx, targetPx);
+            let bestQ = pts[0];
+            let bestD2 = dist2(bestQ, targetPx);
+            for (let i = 0; i < pts.length; i++) {
+              const a = pts[i];
+              const b = pts[(i + 1) % pts.length];
+              const proj = pointToSegmentProjection(targetPx, a, b);
+              const d2v = dist2(targetPx, proj.q);
+              if (d2v < bestD2) {
+                bestD2 = d2v;
+                bestQ = proj.q;
+              }
+            }
+            return bestQ;
+          }
+
+	        function getSnapForTail(pageIndex, canvas, pPx, excludeId = null) {
+	          // Prefer existing divider snaps, then allow snapping to textbox anchors.
+	          const base = getSnap(pageIndex, canvas, pPx, excludeId);
+	          let bestP = base.p;
+	          let bestMarker = base.marker;
+	          let bestD2 = dist2(pPx, bestP);
+	          const snapPx = 12;
+	          const lim = snapPx * snapPx;
+
+	          const page = state.pages[pageIndex];
+	          if (!page) return { p: bestP, marker: bestMarker };
+	          for (const it of page.elements) {
+	            if (it.id === excludeId) continue;
+	            if (it.type !== "textbox") continue;
+	            const { w, h } = canvasCssSize(canvas);
+	            const r = { x: it.x * w, y: it.y * h, w: it.w * w, h: it.h * h };
+	            const pts = [
+	              { x: r.x, y: r.y },
+	              { x: r.x + r.w, y: r.y },
+	              { x: r.x, y: r.y + r.h },
+	              { x: r.x + r.w, y: r.y + r.h },
+	              { x: r.x + r.w / 2, y: r.y },
+	              { x: r.x + r.w / 2, y: r.y + r.h },
+	              { x: r.x, y: r.y + r.h / 2 },
+	              { x: r.x + r.w, y: r.y + r.h / 2 },
+	            ];
+	            for (const q of pts) {
+	              const d2v = dist2(pPx, q);
+	              if (d2v <= lim && d2v < bestD2) {
+	                bestD2 = d2v;
+	                bestP = q;
+	                bestMarker = { x: q.x, y: q.y, kind: "endpoint", ownerId: it.id };
+	              }
+	            }
+	          }
+	          return { p: bestP, marker: bestMarker };
+	        }
+
+	        function drawTextboxTail(ctx, pageSize, it, rectPx, ppi) {
+	          const tail = it?.tail;
+	          if (!tail || !tail.to) return;
+	          const { w, h } = pageSize;
+	          const to = { x: tail.to.x * w, y: tail.to.y * h };
+	          const from = nearestPointOnTextboxShapePerimeter(it, rectPx, to);
+
+	          const borderPx = Math.max(1, Number(it.borderIn ?? 0.05) * ppi);
+	          const style = String(tail.style || "triangle");
+            const bendSign = String(tail.bend || "right") === "left" ? -1 : 1;
+
+	          if (style === "dots") {
+	            // Thought bubble tail: 3 dots decreasing size.
+	            const dx = to.x - from.x;
+	            const dy = to.y - from.y;
+	            const dist = Math.max(1, Math.hypot(dx, dy));
+	            const steps = [0.28, 0.58, 0.86];
+	            const radii = [Math.max(5, borderPx * 3.2), Math.max(4, borderPx * 2.4), Math.max(3, borderPx * 1.7)];
+	            ctx.save();
+	            for (let i = 0; i < steps.length; i++) {
+	              const t = steps[i];
+	              const cx = from.x + (dx * t);
+	              const cy = from.y + (dy * t);
+	              ctx.beginPath();
+	              ctx.arc(cx, cy, radii[i], 0, Math.PI * 2);
+	              ctx.fillStyle = it.fill;
+	              ctx.fill();
+	              ctx.lineWidth = borderPx;
+	              ctx.strokeStyle = it.stroke;
+	              ctx.stroke();
+	            }
+	            ctx.restore();
+	            return;
+	          }
+
+	          if (style === "line") {
+	            // Connector: bubble-colored line with the same border as the bubble.
+              const inner = Math.max(2, borderPx * 1.25);
+              const outer = inner + borderPx * 2;
+	            ctx.save();
+	            ctx.lineCap = "round";
+	            ctx.lineJoin = "round";
+	            ctx.strokeStyle = it.stroke;
+	            ctx.lineWidth = outer;
+	            ctx.beginPath();
+	            ctx.moveTo(from.x, from.y);
+	            ctx.lineTo(to.x, to.y);
+	            ctx.stroke();
+	            ctx.strokeStyle = it.fill;
+	            ctx.lineWidth = inner;
+	            ctx.beginPath();
+	            ctx.moveTo(from.x, from.y);
+	            ctx.lineTo(to.x, to.y);
+	            ctx.stroke();
+	            ctx.restore();
+	            return;
+	          }
+	
+	          if (style === "curve") {
+	            // Curved connector.
+	            const dx = to.x - from.x;
+	            const dy = to.y - from.y;
+	            const dist = Math.max(1, Math.hypot(dx, dy));
+	            const nx = dx / dist;
+	            const ny = dy / dist;
+	            const px = -ny;
+	            const py = nx;
+	            const bendAmt = clamp(dist * 0.18, 18, 72);
+	            const ctrl = { x: (from.x + to.x) / 2 + px * bendAmt * bendSign, y: (from.y + to.y) / 2 + py * bendAmt * bendSign };
+              const inner = Math.max(2, borderPx * 1.25);
+              const outer = inner + borderPx * 2;
+	            ctx.save();
+	            ctx.lineCap = "round";
+	            ctx.lineJoin = "round";
+	            ctx.strokeStyle = it.stroke;
+	            ctx.lineWidth = outer;
+	            ctx.beginPath();
+	            ctx.moveTo(from.x, from.y);
+	            ctx.quadraticCurveTo(ctrl.x, ctrl.y, to.x, to.y);
+	            ctx.stroke();
+	            ctx.strokeStyle = it.fill;
+	            ctx.lineWidth = inner;
+	            ctx.beginPath();
+	            ctx.moveTo(from.x, from.y);
+	            ctx.quadraticCurveTo(ctrl.x, ctrl.y, to.x, to.y);
+	            ctx.stroke();
+	            ctx.restore();
+	            return;
+	          }
+	
+	          if (style === "zigzag") {
+	            const dx = to.x - from.x;
+	            const dy = to.y - from.y;
+	            const dist = Math.max(1, Math.hypot(dx, dy));
+	            const nx = dx / dist;
+	            const ny = dy / dist;
+	            const px = -ny;
+	            const py = nx;
+	            const amp = clamp(dist * 0.06, 8, 26);
+	            const zigs = clamp(Math.round(dist / 34), 4, 16);
+	            const path = () => {
+	              ctx.beginPath();
+	              ctx.moveTo(from.x, from.y);
+	              for (let i = 1; i < zigs; i++) {
+	                const t = i / zigs;
+	                const along = dist * t;
+	                const off = (i % 2 === 0 ? -1 : 1) * amp * bendSign;
+	                const x1 = from.x + nx * along + px * off;
+	                const y1 = from.y + ny * along + py * off;
+	                ctx.lineTo(x1, y1);
+	              }
+	              ctx.lineTo(to.x, to.y);
+	            };
+              const inner = Math.max(2, borderPx * 1.25);
+              const outer = inner + borderPx * 2;
+	            ctx.save();
+	            ctx.lineCap = "round";
+	            ctx.lineJoin = "round";
+	            ctx.strokeStyle = it.stroke;
+	            ctx.lineWidth = outer;
+	            path();
+	            ctx.stroke();
+	            ctx.strokeStyle = it.fill;
+	            ctx.lineWidth = inner;
+	            path();
+	            ctx.stroke();
+	            ctx.restore();
+	            return;
+	          }
+
+	          // Default: triangle tail (filled like the bubble).
+	          const vx = to.x - from.x;
+	          const vy = to.y - from.y;
+	          const len = Math.max(1, Math.hypot(vx, vy));
+	          const nx = vx / len;
+	          const ny = vy / len;
+	          const px = -ny;
+	          const py = nx;
+	          const halfW = Math.max(8, Math.min(rectPx.w, rectPx.h) * 0.08);
+	          const baseL = { x: from.x + px * halfW, y: from.y + py * halfW };
+	          const baseR = { x: from.x - px * halfW, y: from.y - py * halfW };
+	          ctx.save();
+	          ctx.beginPath();
+	          ctx.moveTo(baseL.x, baseL.y);
+	          ctx.lineTo(to.x, to.y);
+	          ctx.lineTo(baseR.x, baseR.y);
+	          ctx.closePath();
+	          ctx.fillStyle = it.fill;
+	          ctx.fill();
+	          ctx.lineWidth = borderPx;
+	          ctx.strokeStyle = it.stroke;
+	          ctx.stroke();
+	          ctx.restore();
+	        }
+
+        function renderPageToCanvas(pageIndex, canvas, side) {
+          const ctx = canvas.getContext("2d");
+          const { w, h } = canvasCssSize(canvas);
+          if (!w || !h) return;
+
+          clearAndPaper(ctx, canvas);
+          const page = pageIndex != null ? state.pages[pageIndex] : null;
+          if (!page) return;
+
+          // background
+          if (page.background?.src) {
+            if (page.background.scope === "spread") drawSpreadBackground(canvas, side, page.background);
+            else {
+              const img = loadImage(page.background.src);
+              if (img.complete) drawImageCover(ctx, img, 0, 0, w, h);
+            }
+          }
+
+          // draw elements: dividers under textboxes
+          const ppi = pxPerIn(canvas);
+	          for (const it of page.elements) {
+	            if (it.type !== "divider") continue;
+	            const a = { x: it.a.x * w, y: it.a.y * h };
+	            const b = { x: it.b.x * w, y: it.b.y * h };
+	            ctx.lineCap = "round";
+	            ctx.lineJoin = "round";
+	            const lw = it.widthIn * ppi;
+	            ctx.strokeStyle = it.color;
+	            ctx.lineWidth = lw;
+	            ctx.beginPath();
+	            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
+          }
+
+          // combined textbox shapes (locked)
+          for (const it of page.elements) {
+            if (it.type !== "compound") continue;
+            if (!Array.isArray(it.poly) || it.poly.length < 3) continue;
+            const pts = it.poly.map((p) => ({ x: p.x * w, y: p.y * h }));
+            const border = Math.max(1, Number(it.borderIn ?? 0.05) * ppi);
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(pts[0].x, pts[0].y);
+            for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+            ctx.closePath();
+            ctx.fillStyle = it.fill ?? "rgb(255 255 255 / 0.92)";
+            ctx.fill();
+            ctx.lineWidth = border;
+            ctx.strokeStyle = it.stroke ?? "#000000";
+            ctx.stroke();
+            ctx.restore();
+          }
+
+	          for (const it of page.elements) {
+	            if (it.type !== "textbox") continue;
+	            const r = { x: it.x * w, y: it.y * h, w: it.w * w, h: it.h * h };
+	            const border = Math.max(1, it.borderIn * ppi);
+	            drawTextboxTail(ctx, { w, h }, it, r, ppi);
+	            const rot = degToRad(it.rotDeg ?? 0);
+	            const textRot = degToRad(it.textRotDeg ?? 0);
+	            const cx = r.x + r.w / 2;
+	            const cy = r.y + r.h / 2;
+	            const rr = { x: -r.w / 2, y: -r.h / 2, w: r.w, h: r.h };
+	            ctx.save();
+	            ctx.translate(cx, cy);
+	            ctx.rotate(rot);
+	            renderTextboxShapePath(ctx, rr, it.shape);
+	            ctx.fillStyle = it.fill;
+	            ctx.fill();
+	            ctx.lineWidth = border;
+	            ctx.strokeStyle = it.stroke;
+	            ctx.stroke();
+	            ctx.restore();
+
+            // text
+	            const fontPx = (it.fontPt / 72) * ppi;
+	            ctx.fillStyle = it.textColor;
+	            ctx.font = `${Math.max(10, fontPx)}px ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial`;
+	            const pad = Math.max(6, 0.08 * ppi);
+	            ctx.save();
+	            ctx.translate(cx, cy);
+	            ctx.rotate(rot + textRot);
+	            drawTextboxText(ctx, it.text, rr, pad, fontPx, { center: true });
+	            ctx.restore();
+	          }
+
+          // selection overlay
+          if (state.selection && state.selection.pageIndex === pageIndex) {
+            const items = state.selection.ids.map((id) => page.elements.find((x) => x.id === id)).filter(Boolean);
+            if (items.length === 1) drawSelection(ctx, canvas, items[0]);
+            else if (items.length > 1) drawMultiSelection(ctx, canvas, items);
+          }
+
+          // snap marker
+          if (state.interaction?.snapMarker && state.interaction.pageIndex === pageIndex) {
+            const m = state.interaction.snapMarker;
+            const kind = m.kind || "endpoint";
+            ctx.save();
+            ctx.globalAlpha = 0.95;
+            if (kind === "midpoint") {
+              // Tiny white midpoint indicator (requested)
+              ctx.fillStyle = "rgb(255 255 255 / 0.95)";
+              ctx.strokeStyle = "rgb(0 0 0 / 0.42)";
+              ctx.lineWidth = 2;
+            } else if (kind === "line") {
+              ctx.fillStyle = "rgb(125 211 252 / 0.55)";
+              ctx.strokeStyle = "rgb(0 0 0 / 0.35)";
+              ctx.lineWidth = 2;
+            } else {
+              ctx.fillStyle = "rgb(125 211 252 / 0.9)";
+              ctx.strokeStyle = "rgb(0 0 0 / 0.35)";
+              ctx.lineWidth = 2;
+            }
+            ctx.beginPath();
+            ctx.arc(m.x, m.y, kind === "midpoint" ? 4 : 6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        function drawMultiSelection(ctx, canvas, items) {
+          const { w, h } = canvasCssSize(canvas);
+          let minX = Infinity;
+          let minY = Infinity;
+          let maxX = -Infinity;
+          let maxY = -Infinity;
+
+          // Per-item outlines
+          ctx.save();
+          ctx.strokeStyle = "rgb(125 211 252 / 0.65)";
+          ctx.lineWidth = 2;
+          ctx.setLineDash([6, 5]);
+          for (const sel of items) {
+            if (sel.type === "divider") {
+              const a = { x: sel.a.x * w, y: sel.a.y * h };
+              const b = { x: sel.b.x * w, y: sel.b.y * h };
+              minX = Math.min(minX, a.x, b.x);
+              minY = Math.min(minY, a.y, b.y);
+              maxX = Math.max(maxX, a.x, b.x);
+              maxY = Math.max(maxY, a.y, b.y);
+              ctx.beginPath();
+              ctx.moveTo(a.x, a.y);
+              ctx.lineTo(b.x, b.y);
+              ctx.stroke();
+            } else if (sel.type === "textbox") {
+              const r = { x: sel.x * w, y: sel.y * h, w: sel.w * w, h: sel.h * h };
+              minX = Math.min(minX, r.x);
+              minY = Math.min(minY, r.y);
+              maxX = Math.max(maxX, r.x + r.w);
+              maxY = Math.max(maxY, r.y + r.h);
+              ctx.strokeRect(r.x, r.y, r.w, r.h);
+            }
+          }
+          ctx.restore();
+
+          // Union bounding box
+          if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) return;
+          const pad = 10;
+          const x = clamp(minX - pad, 0, w);
+          const y = clamp(minY - pad, 0, h);
+          const ww = clamp(maxX - minX + pad * 2, 0, w - x);
+          const hh = clamp(maxY - minY + pad * 2, 0, h - y);
+
+          ctx.save();
+          ctx.strokeStyle = "rgb(125 211 252 / 0.9)";
+          ctx.lineWidth = 2;
+          ctx.setLineDash([10, 7]);
+          ctx.strokeRect(x, y, ww, hh);
+          drawHandle(ctx, { x, y }, 5);
+          drawHandle(ctx, { x: x + ww, y }, 5);
+          drawHandle(ctx, { x, y: y + hh }, 5);
+          drawHandle(ctx, { x: x + ww, y: y + hh }, 5);
+          ctx.restore();
+        }
+
+        function drawSelection(ctx, canvas, sel) {
+          const { w, h } = canvasCssSize(canvas);
+          ctx.save();
+          ctx.strokeStyle = "rgb(125 211 252 / 0.9)";
+          ctx.lineWidth = 2;
+          ctx.setLineDash([6, 5]);
+          if (sel.type === "divider") {
+            const a = { x: sel.a.x * w, y: sel.a.y * h };
+            const b = { x: sel.b.x * w, y: sel.b.y * h };
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
+            drawHandle(ctx, a);
+            drawHandle(ctx, b);
+            const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+            drawHandle(ctx, mid, 5);
+	          } else if (sel.type === "textbox") {
+	            const r = { x: sel.x * w, y: sel.y * h, w: sel.w * w, h: sel.h * h };
+	            ctx.strokeRect(r.x, r.y, r.w, r.h);
+	            drawHandle(ctx, { x: r.x, y: r.y });
+	            drawHandle(ctx, { x: r.x + r.w, y: r.y });
+	            drawHandle(ctx, { x: r.x, y: r.y + r.h });
+	            drawHandle(ctx, { x: r.x + r.w, y: r.y + r.h });
+	            drawHandle(ctx, { x: r.x + r.w / 2, y: r.y }, 5);
+	            drawHandle(ctx, { x: r.x + r.w / 2, y: r.y + r.h }, 5);
+	            drawHandle(ctx, { x: r.x, y: r.y + r.h / 2 }, 5);
+	            drawHandle(ctx, { x: r.x + r.w, y: r.y + r.h / 2 }, 5);
+	            if (sel?.tail?.to) {
+	              const tip = { x: sel.tail.to.x * w, y: sel.tail.to.y * h };
+	              ctx.save();
+	              ctx.setLineDash([]);
+	              ctx.fillStyle = "rgb(255 255 255 / 0.95)";
+	              ctx.strokeStyle = "rgb(0 0 0 / 0.55)";
+	              ctx.lineWidth = 2;
+	              ctx.beginPath();
+	              ctx.arc(tip.x, tip.y, 6, 0, Math.PI * 2);
+	              ctx.fill();
+	              ctx.stroke();
+	              ctx.restore();
+	            }
+	          }
+          ctx.restore();
+        }
+
+        function drawHandle(ctx, p, r = 6) {
+          ctx.save();
+          ctx.setLineDash([]);
+          ctx.fillStyle = "rgb(125 211 252 / 0.95)";
+          ctx.strokeStyle = "rgb(0 0 0 / 0.35)";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        function updatePageFit() {
+          const stage = el.book?.parentElement;
+          if (!stage) return false;
+          const rect = stage.getBoundingClientRect();
+          if (!rect.width || !rect.height) return false;
+
+          const cs = getComputedStyle(stage);
+          const padX = parseFloat(cs.paddingLeft || "0") + parseFloat(cs.paddingRight || "0");
+          const padY = parseFloat(cs.paddingTop || "0") + parseFloat(cs.paddingBottom || "0");
+
+	          const sp = spreadForActive();
+	          const showSpread = sp.left != null && sp.right != null;
+	          const aspect = PAGE_IN.w / PAGE_IN.h;
+	          const zoom = Math.max(0.2, state.zoom || 1);
+	          const navReserve = 84; // keep nav outside pages
+	          const gutterW = 8; // center seam
+
+          const availW = Math.max(320, rect.width - padX - 8);
+          const availH = Math.max(320, rect.height - padY - navReserve);
+          const maxByH = availH / zoom;
+          const maxByW = showSpread ? (availW / zoom - gutterW) / (2 * aspect) : (availW / zoom) / aspect;
+
+          const targetH = Math.floor(clamp(Math.min(maxByH, maxByW, 780), 420, 820));
+          const cur = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--page-h")) || 0;
+          if (!Number.isFinite(targetH) || targetH <= 0) return false;
+          if (Math.abs(cur - targetH) < 1) return false;
+          document.documentElement.style.setProperty("--page-h", `${targetH}px`);
+          return true;
+        }
+
+        function layoutNav() {
+          const stage = el.book.parentElement;
+          if (!stage) return;
+          const stageRect = stage.getBoundingClientRect();
+          const l = el.slotLeft.getBoundingClientRect();
+          const r = el.slotRight.getBoundingClientRect();
+          const leftRect = l.width > 0 ? l : r;
+          const rightRect = r.width > 0 ? r : l;
+
+          const btnRect = el.prevPage.getBoundingClientRect();
+          const btnW = btnRect.width || 44;
+          const btnH = btnRect.height || 44;
+          const padX = 14;
+          const padY = 12;
+
+          const leftX = leftRect.left - stageRect.left - btnW - padX;
+          const rightX = rightRect.right - stageRect.left + padX;
+          const pageBottom = Math.max(leftRect.bottom, rightRect.bottom);
+          const bottom = stageRect.bottom - pageBottom + padY;
+
+          el.prevPage.style.left = `${clamp(leftX, 10, stageRect.width - btnW - 10)}px`;
+          el.nextPage.style.left = `${clamp(rightX, 10, stageRect.width - btnW - 10)}px`;
+          el.prevPage.style.bottom = `${clamp(bottom, 8, stageRect.height - btnH - 8)}px`;
+          el.nextPage.style.bottom = el.prevPage.style.bottom;
+          el.pageIndicator.style.bottom = `${clamp(bottom + 8, 10, stageRect.height - 44)}px`;
+        }
+
+        function render() {
+          ensureMinPages();
+          if (updatePageFit()) return; // ResizeObserver will re-render once the new size lands.
+	          const total = state.pages.length;
+	          const sp = spreadForActive();
+	
+	          // mode
+	          const single = sp.mode === "cover" || sp.left == null || sp.right == null;
+	          el.spread.classList.toggle("singleMode", single);
+	
+	          // page numbers
+	          if (sp.mode === "cover") el.pageIndicator.textContent = "1";
+	          else if (sp.left != null && sp.right != null) el.pageIndicator.textContent = `${sp.left + 1}-${sp.right + 1}`;
+	          else el.pageIndicator.textContent = "";
+	          el.pageNoLeft.textContent = sp.left != null ? `PAGE ${sp.left + 1}` : "";
+	          el.pageNoRight.textContent = sp.right != null ? `PAGE ${sp.right + 1}` : "";
+	          el.prevPage.disabled = !canGoPrev();
+	          el.nextPage.disabled = !canGoNext();
+
+          renderPageToCanvas(sp.left, el.canvasLeft, "left");
+          renderPageToCanvas(sp.right, el.canvasRight, "right");
+          layoutNav();
+        }
+
+        // ---------- Hit testing + snapping ----------
+        function findHit(pageIndex, canvas, pPx) {
+          const page = state.pages[pageIndex];
+          if (!page) return null;
+          const { w, h } = canvasCssSize(canvas);
+          const p = { x: pPx.x, y: pPx.y };
+          const ppi = pxPerIn(canvas);
+
+          // check textboxes first (top-most)
+	          for (let i = page.elements.length - 1; i >= 0; i--) {
+	            const it = page.elements[i];
+	            if (it.type !== "textbox") continue;
+	            const r = { x: it.x * w, y: it.y * h, w: it.w * w, h: it.h * h };
+	            if (it?.tail?.to) {
+	              const tip = { x: it.tail.to.x * w, y: it.tail.to.y * h };
+	              if (dist2(p, tip) <= 16 * 16) return it;
+	            }
+	            if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) return it;
+	          }
+
+          // then divider lines
+          for (let i = page.elements.length - 1; i >= 0; i--) {
+            const it = page.elements[i];
+            if (it.type !== "divider") continue;
+            const a = { x: it.a.x * w, y: it.a.y * h };
+            const b = { x: it.b.x * w, y: it.b.y * h };
+            const proj = pointToSegmentProjection(p, a, b);
+	            const d = Math.sqrt(dist2(p, proj.q));
+	            const threshold = Math.max((it.widthIn * ppi) / 2 + 14, 18);
+	            if (d <= threshold) return it;
+	          }
+          return null;
+        }
+
+        function dividerHandleAt(canvas, it, pPx) {
+          const a = normToPx(canvas, it.a);
+          const b = normToPx(canvas, it.b);
+          const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+          const r = 16;
+          const r2 = r * r;
+          if (dist2(pPx, a) <= r2) return "a";
+          if (dist2(pPx, b) <= r2) return "b";
+          if (dist2(pPx, m) <= r2) return "mid";
+          return "move";
+        }
+
+	        function textboxHandleAt(canvas, it, pPx) {
+	          if (it?.tail?.to) {
+	            const tip = normToPx(canvas, it.tail.to);
+	            const rad = 14;
+	            if (dist2(pPx, tip) <= rad * rad) return "tail";
+	          }
+	          const { w, h } = canvasCssSize(canvas);
+	          const r = { x: it.x * w, y: it.y * h, w: it.w * w, h: it.h * h };
+	          const corners = {
+	            nw: { x: r.x, y: r.y },
+            ne: { x: r.x + r.w, y: r.y },
+            sw: { x: r.x, y: r.y + r.h },
+            se: { x: r.x + r.w, y: r.y + r.h },
+          };
+          const edges = {
+            n: { x: r.x + r.w / 2, y: r.y },
+            s: { x: r.x + r.w / 2, y: r.y + r.h },
+            w: { x: r.x, y: r.y + r.h / 2 },
+            e: { x: r.x + r.w, y: r.y + r.h / 2 },
+          };
+          const rad = 13;
+          const rad2 = rad * rad;
+          for (const k of ["nw", "ne", "sw", "se"]) {
+            if (dist2(pPx, corners[k]) <= rad2) return k;
+          }
+          for (const k of ["n", "e", "s", "w"]) {
+            if (dist2(pPx, edges[k]) <= rad2) return k;
+          }
+          return "move";
+        }
+
+        function getSnap(pageIndex, canvas, pPx, excludeId = null) {
+          const page = state.pages[pageIndex];
+          if (!page) return { p: pPx, marker: null };
+          const snapPx = 12;
+          const bestPoint = { d2: snapPx * snapPx + 1, q: null, kind: null, ownerId: null };
+          const bestLine = { d2: snapPx * snapPx + 1, q: null, kind: "line", ownerId: null };
+
+          // endpoints + midpoints (higher priority than line-follow)
+          for (const it of page.elements) {
+            if (it.id === excludeId) continue;
+            if (it.type !== "divider") continue;
+            const a = normToPx(canvas, it.a);
+            const b = normToPx(canvas, it.b);
+            const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+            const candidates = [
+              { q: a, kind: "endpoint", ownerId: it.id },
+              { q: b, kind: "endpoint", ownerId: it.id },
+              { q: m, kind: "midpoint", ownerId: it.id },
+            ];
+            for (const c of candidates) {
+              const d2v = dist2(pPx, c.q);
+              if (d2v < bestPoint.d2) {
+                bestPoint.d2 = d2v;
+                bestPoint.q = c.q;
+                bestPoint.kind = c.kind;
+                bestPoint.ownerId = c.ownerId;
+              }
+            }
+            // follow along segment (projection)
+            const proj = pointToSegmentProjection(pPx, a, b).q;
+            const d2p = dist2(pPx, proj);
+            if (d2p < bestLine.d2) {
+              bestLine.d2 = d2p;
+              bestLine.q = proj;
+              bestLine.ownerId = it.id;
+            }
+          }
+
+          const lim = snapPx * snapPx;
+          if (bestPoint.q && bestPoint.d2 <= lim) {
+            const q = bestPoint.q;
+            return { p: q, marker: { x: q.x, y: q.y, kind: bestPoint.kind, ownerId: bestPoint.ownerId } };
+          }
+          if (bestLine.q && bestLine.d2 <= lim) {
+            const q = bestLine.q;
+            return { p: q, marker: { x: q.x, y: q.y, kind: "line", ownerId: bestLine.ownerId } };
+          }
+          return { p: pPx, marker: null };
+        }
+
+        // ---------- Editing actions ----------
+        function addDivider(pageIndex, aNorm, bNorm, widthIn, color) {
+          const page = state.pages[pageIndex];
+          const it = { id: uid(), type: "divider", a: aNorm, b: bNorm, widthIn, color };
+          page.elements.push(it);
+          setSelection({ pageIndex, id: it.id });
+        }
+
+	        function addTextbox(pageIndex, rNorm) {
+	          const page = state.pages[pageIndex];
+		          const it = {
+	            id: uid(),
+	            type: "textbox",
+	            x: rNorm.x,
+	            y: rNorm.y,
+	            w: rNorm.w,
+	            h: rNorm.h,
+	            shape: "rect",
+	            text: "",
+	            fontPt: 18,
+		            fill: "rgb(255 255 255 / 0.92)",
+		            stroke: "#000000",
+		            borderIn: 0.05,
+		            textColor: "#000000",
+		            tail: null, // { style: "triangle"|"dots"|"line"|"zigzag"|"curve", to: {x,y} }
+		          };
+	          page.elements.push(it);
+	          setSelection({ pageIndex, id: it.id });
+	          openTextboxEditor(it);
+	        }
+
+        function deleteSelection() {
+          const sel = normalizeSelection(state.selection);
+          if (!sel) return;
+          const page = state.pages[sel.pageIndex];
+          if (!page) return;
+          const ids = new Set(sel.ids);
+          const before = page.elements.length;
+          page.elements = page.elements.filter((x) => !ids.has(x.id));
+          const removed = before - page.elements.length;
+          if (removed <= 0) return;
+          state.selection = null;
+          pushHistory();
+          toast(removed === 1 ? "Deleted" : `Deleted ${removed}`, 900);
+          render();
+        }
+
+        function cross(o, a, b) {
+          return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+        }
+
+        function convexHull(points) {
+          const pts = points
+            .map((p) => ({ x: Number(p.x), y: Number(p.y) }))
+            .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y))
+            .sort((p, q) => (p.x === q.x ? p.y - q.y : p.x - q.x));
+          // de-dupe
+          const uniq = [];
+          for (const p of pts) {
+            const last = uniq[uniq.length - 1];
+            if (last && Math.abs(last.x - p.x) < 1e-6 && Math.abs(last.y - p.y) < 1e-6) continue;
+            uniq.push(p);
+          }
+          if (uniq.length <= 1) return uniq;
+          const lower = [];
+          for (const p of uniq) {
+            while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+            lower.push(p);
+          }
+          const upper = [];
+          for (let i = uniq.length - 1; i >= 0; i--) {
+            const p = uniq[i];
+            while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+            upper.push(p);
+          }
+          upper.pop();
+          lower.pop();
+          return lower.concat(upper);
+        }
+
+        function rectsOverlap(a, b) {
+          return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+        }
+
+        function pointInPolygon(p, vs) {
+          const x = p.x;
+          const y = p.y;
+          let inside = false;
+          for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
+            const xi = vs[i].x;
+            const yi = vs[i].y;
+            const xj = vs[j].x;
+            const yj = vs[j].y;
+            const intersect = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi + 0.0000001) + xi;
+            if (intersect) inside = !inside;
+          }
+          return inside;
+        }
+
+        function canvasForPageIndex(pageIndex) {
+          const sp = spreadForActive();
+          if (sp.left === pageIndex) return el.canvasLeft;
+          if (sp.right === pageIndex) return el.canvasRight;
+          return el.canvasRight;
+        }
+
+        function combineSelectedTextboxes() {
+          const sel = normalizeSelection(state.selection);
+          if (!sel || sel.ids.length < 2) return toast("Select 2+ textboxes to combine", 1200);
+          const page = state.pages[sel.pageIndex];
+          if (!page) return;
+          const items = sel.ids.map((id) => page.elements.find((x) => x.id === id)).filter(Boolean);
+          const textboxes = items.filter((x) => x.type === "textbox");
+          if (textboxes.length < 2 || textboxes.length !== items.length) return toast("Combine works on textboxes only", 1200);
+
+          // Require at least one overlap so it doesn't surprise.
+          let anyOverlap = false;
+          for (let i = 0; i < textboxes.length; i++) {
+            for (let j = i + 1; j < textboxes.length; j++) {
+              const a = textboxes[i];
+              const b = textboxes[j];
+              const ra = { x: a.x, y: a.y, w: a.w, h: a.h };
+              const rb = { x: b.x, y: b.y, w: b.w, h: b.h };
+              if (rectsOverlap(ra, rb)) anyOverlap = true;
+            }
+          }
+          if (!anyOverlap) return toast("Textboxes must overlap to combine", 1300);
+
+          const canvas = canvasForPageIndex(sel.pageIndex);
+          const { w, h } = canvasCssSize(canvas);
+          if (!w || !h) return;
+
+          const points = [];
+          for (const it of textboxes) {
+            const r = { x: it.x * w, y: it.y * h, w: it.w * w, h: it.h * h };
+            const pts = textboxOutlinePointsPx(it, r);
+            for (const p of pts) points.push(p);
+          }
+          const hull = convexHull(points);
+          if (hull.length < 3) return toast("Couldn't combine those shapes", 1300);
+
+          const styleSrc = textboxes[0];
+          const combined = {
+            id: uid(),
+            type: "compound",
+            locked: true,
+            poly: hull.map((p) => ({ x: clamp(p.x / w, -DIVIDER_EXTENT, 1 + DIVIDER_EXTENT), y: clamp(p.y / h, -DIVIDER_EXTENT, 1 + DIVIDER_EXTENT) })),
+            fill: styleSrc.fill,
+            stroke: styleSrc.stroke,
+            borderIn: styleSrc.borderIn,
+          };
+
+          const remove = new Set(sel.ids);
+          page.elements = page.elements.filter((x) => !remove.has(x.id));
+          page.elements.push(combined);
+          setSelection({ pageIndex: sel.pageIndex, id: combined.id });
+          pushHistory();
+          toast("Combined", 1100);
+          render();
+        }
+
+        function duplicateSelectionToClipboard(cut = false) {
+          const sel = normalizeSelection(state.selection);
+          if (!sel) return;
+          const page = state.pages[sel.pageIndex];
+          if (!page) return;
+          const items = sel.ids.map((id) => page.elements.find((x) => x.id === id)).filter(Boolean);
+          if (items.length === 0) return;
+          if (items.length === 1) {
+            const it = items[0];
+            state.clipboard = { type: it.type, data: deepClone(it) };
+            if (it.type === "textbox") pushTextHistory(it.text);
+          } else {
+            state.clipboard = { type: "multi", data: items.map((it) => deepClone(it)) };
+            for (const it of items) if (it.type === "textbox") pushTextHistory(it.text);
+          }
+          if (cut) deleteSelection();
+          toast(cut ? "Cut" : "Copied", 850);
+        }
+
+        function pasteClipboardIntoPage(targetPageIndex) {
+          if (!state.clipboard) return toast("Nothing to paste", 900);
+          const page = state.pages[targetPageIndex];
+          if (!page) return;
+          const off = 0.01;
+          if (state.clipboard.type === "multi") {
+            const createdIds = [];
+            const items = Array.isArray(state.clipboard.data) ? state.clipboard.data : [];
+            for (const src of items) {
+              const it = deepClone(src);
+              it.id = uid();
+              if (it.type === "divider") {
+                it.a.x = clamp(it.a.x + off, 0, 1);
+                it.b.x = clamp(it.b.x + off, 0, 1);
+                it.a.y = clamp(it.a.y + off, 0, 1);
+                it.b.y = clamp(it.b.y + off, 0, 1);
+              } else if (it.type === "textbox") {
+                it.x = clamp(it.x + off, 0, 1);
+                it.y = clamp(it.y + off, 0, 1);
+              }
+              page.elements.push(it);
+              createdIds.push(it.id);
+            }
+            if (createdIds.length > 0) setSelection({ pageIndex: targetPageIndex, ids: createdIds, primaryId: createdIds[0] });
+            pushHistory();
+            toast("Pasted", 850);
+            return;
+          }
+
+          const it = deepClone(state.clipboard.data);
+          it.id = uid();
+          // small offset
+          if (it.type === "divider") {
+            it.a.x = clamp(it.a.x + off, 0, 1);
+            it.b.x = clamp(it.b.x + off, 0, 1);
+            it.a.y = clamp(it.a.y + off, 0, 1);
+            it.b.y = clamp(it.b.y + off, 0, 1);
+          } else if (it.type === "textbox") {
+            it.x = clamp(it.x + off, 0, 1);
+            it.y = clamp(it.y + off, 0, 1);
+          }
+          page.elements.push(it);
+          setSelection({ pageIndex: targetPageIndex, id: it.id });
+          pushHistory();
+          toast("Pasted", 850);
+        }
+
+	        function pushTextHistory(text) {
+	          const t = String(text ?? "");
+	          if (!t.trim()) return;
+	          // de-dupe recent
+	          state.textHistory = state.textHistory.filter((x) => x.text !== t);
+	          state.textHistory.unshift({ text: t, ts: Date.now() });
+	          state.textHistory = state.textHistory.slice(0, 18);
+	          scheduleSave();
+	        }
+
+	        function updateTextboxPreview() {
+	          if (!el.modalOverlay.classList.contains("show")) return;
+	          if (!state.tbDraft) return;
+	          const canvas = el.tbPreview;
+	          if (!canvas) return;
+          const rect = canvas.getBoundingClientRect();
+          if (!rect.width || !rect.height) return;
+
+          const dpr = window.devicePixelRatio || 1;
+          canvas.width = Math.max(1, Math.round(rect.width * dpr));
+          canvas.height = Math.max(1, Math.round(rect.height * dpr));
+          const ctx = canvas.getContext("2d");
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+          const w = rect.width;
+          const h = rect.height;
+          ctx.clearRect(0, 0, w, h);
+          ctx.fillStyle = "#fbfbf8";
+          ctx.fillRect(0, 0, w, h);
+
+	          const sel = normalizeSelection(state.selection);
+	          const it = sel ? state.pages[sel.pageIndex]?.elements.find((x) => x.id === sel.primaryId) : null;
+	          const pad = 12;
+	          const maxW = Math.max(20, w - pad * 2);
+	          const maxH = Math.max(20, h - pad * 2);
+
+	          const baseWNorm = it && it.type === "textbox" ? it.w : 0.55;
+	          const baseHNorm = it && it.type === "textbox" ? it.h : 0.25;
+	          const fit = computeTextboxAutofitNorm({
+	            wNorm: baseWNorm,
+	            hNorm: baseHNorm,
+	            text: state.tbDraft.text ?? "",
+	            fontPt: state.tbDraft.fontPt ?? 18,
+	          });
+
+	          const fitWIn = fit.wNorm * PAGE_IN.w;
+	          const fitHIn = fit.hNorm * PAGE_IN.h;
+	          const aspect = fitWIn / Math.max(0.0001, fitHIn);
+	          let rw = maxW;
+	          let rh = rw / Math.max(0.0001, aspect);
+	          if (rh > maxH) {
+	            rh = maxH;
+	            rw = rh * aspect;
+	          }
+	          const r = { x: (w - rw) / 2, y: (h - rh) / 2, w: rw, h: rh };
+
+	          const ppi = r.w / Math.max(0.0001, fitWIn);
+	          const border = Math.max(1, Number(state.tbDraft.borderIn ?? 0.05) * ppi);
+	
+	          const tailStyle = String(state.tbDraft.tailStyle || "none");
+	          if (tailStyle !== "none") {
+	            const extra = Math.min(38, Math.max(18, r.h * 0.22));
+	            const tipPx = {
+	              x: clamp(r.x + r.w * 0.25, 0, w),
+	              y: clamp(r.y + r.h + extra, 0, h - 2),
+	            };
+	            const tmp = {
+	              fill: state.tbDraft.fill || "rgb(255 255 255 / 0.92)",
+		              stroke: state.tbDraft.stroke || "#000000",
+	              borderIn: Number(state.tbDraft.borderIn ?? 0.05),
+	              tail: { style: tailStyle, to: { x: tipPx.x / w, y: tipPx.y / h }, bend: state.tbDraft.tailBend || "right" },
+                rotDeg: Number(state.tbDraft.rotateDeg ?? 0),
+	            };
+	            drawTextboxTail(ctx, { w, h }, tmp, r, ppi);
+	          }
+	          const rot = (Number(state.tbDraft.rotateDeg || 0) * Math.PI) / 180;
+	          const textRot = (Number(state.tbDraft.textRotateDeg || 0) * Math.PI) / 180;
+	          const cx = r.x + r.w / 2;
+	          const cy = r.y + r.h / 2;
+	          const rr = { x: -r.w / 2, y: -r.h / 2, w: r.w, h: r.h };
+	          ctx.save();
+	          ctx.translate(cx, cy);
+	          ctx.rotate(rot);
+	          renderTextboxShapePath(ctx, rr, state.tbDraft.shape || "rect");
+	          ctx.fillStyle = state.tbDraft.fill || "rgb(255 255 255 / 0.92)";
+	          ctx.fill();
+	          ctx.lineWidth = border;
+	          ctx.strokeStyle = state.tbDraft.stroke || "#000000";
+	          ctx.stroke();
+	          ctx.restore();
+
+	          const fontPx = (Number(state.tbDraft.fontPt || 18) / 72) * ppi;
+	          ctx.fillStyle = state.tbDraft.textColor || "#000000";
+	          ctx.font = `${Math.max(10, fontPx)}px ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial`;
+	          const innerPad = Math.max(8, 0.08 * ppi);
+	          ctx.save();
+	          ctx.translate(cx, cy);
+	          ctx.rotate(rot + textRot);
+	          drawTextboxText(ctx, state.tbDraft.text || "", rr, innerPad, fontPx, { center: true });
+	          ctx.restore();
+	        }
+
+        // ---------- Textbox editor ----------
+	        function openTextboxEditor(it) {
+	          el.modalOverlay.classList.add("show");
+	          state.tbDraft = {
+	            text: it.text ?? "",
+	            shape: it.shape ?? "rect",
+	            fontPt: it.fontPt ?? 18,
+	            fill: it.fill ?? "rgb(255 255 255 / 0.92)",
+	            stroke: it.stroke ?? "#000000",
+	            borderIn: it.borderIn ?? 0.05,
+	            textColor: it.textColor ?? "#000000",
+              rotateDeg: Number(it.rotDeg ?? 0),
+              textRotateDeg: Number(it.textRotDeg ?? 0),
+	            tailStyle:
+	              it.tail?.style ??
+	              (it.shape === "speech" ? "triangle" : it.shape === "cloud" ? "dots" : "none"),
+              tailBend: it.tail?.bend === "left" ? "left" : "right",
+	          };
+
+	          el.tbText.value = state.tbDraft.text;
+	          syncTbShapeUi(state.tbDraft.shape);
+	          el.tbFontPt.value = String(state.tbDraft.fontPt);
+	          el.tbBorderN.value = String(Math.round(state.tbDraft.borderIn * 200) / 10);
+            el.tbRotate.value = String(Math.round(state.tbDraft.rotateDeg));
+            el.tbTextRotate.value = String(Math.round(state.tbDraft.textRotateDeg));
+	          syncTbBorderColorUi(state.tbDraft.stroke);
+	          syncTbTailUi(state.tbDraft.tailStyle);
+            syncTbTailBendUi(state.tbDraft.tailBend);
+	          updateTextboxPreview();
+	          el.tbText.focus();
+	          el.tbText.selectionStart = el.tbText.value.length;
+	          el.tbText.selectionEnd = el.tbText.value.length;
+	        }
+
+        function closeTextboxEditor(apply = true) {
+          if (!el.modalOverlay.classList.contains("show")) return;
+	          const sel = normalizeSelection(state.selection);
+	          if (apply && sel && sel.ids.length === 1 && state.tbDraft) {
+		            const it = state.pages[sel.pageIndex]?.elements.find((x) => x.id === sel.primaryId);
+		            if (it && it.type === "textbox") {
+		              const geomBefore = { x: it.x, y: it.y, w: it.w, h: it.h };
+		              const tailBefore = JSON.stringify(it.tail ?? null);
+		              const next = state.tbDraft;
+		              const changed =
+		                it.text !== next.text ||
+		                it.shape !== next.shape ||
+	                Number(it.fontPt || 0) !== Number(next.fontPt || 0) ||
+                it.stroke !== next.stroke ||
+                Number(it.borderIn || 0) !== Number(next.borderIn || 0) ||
+                it.fill !== next.fill ||
+                it.textColor !== next.textColor ||
+                Number(it.rotDeg || 0) !== Number(next.rotateDeg || 0) ||
+                Number(it.textRotDeg || 0) !== Number(next.textRotateDeg || 0);
+		              it.text = state.tbDraft.text;
+		              it.shape = state.tbDraft.shape;
+		              const tailStyle = String(state.tbDraft.tailStyle || "none");
+		              if (tailStyle === "none") it.tail = null;
+		              else {
+		                if (!it.tail || !it.tail.to) {
+		                  const tip = {
+		                    x: clampDividerNorm(it.x + it.w * 0.25),
+		                    y: clampDividerNorm(it.y + it.h + 0.09),
+		                  };
+		                  it.tail = { style: tailStyle, to: tip, bend: state.tbDraft.tailBend || "right" };
+		                } else {
+		                  it.tail.style = tailStyle;
+		                }
+                    it.tail.bend = state.tbDraft.tailBend || it.tail.bend || "right";
+		              }
+		              it.fontPt = clamp(Number(state.tbDraft.fontPt || 18), 6, 96);
+		              it.fill = state.tbDraft.fill;
+		              it.stroke = state.tbDraft.stroke;
+	              const borderIn = Number(state.tbDraft.borderIn ?? it.borderIn ?? 0.05);
+	              it.borderIn = clamp(Number.isFinite(borderIn) ? borderIn : 0.05, 0, 0.4);
+	              it.textColor = state.tbDraft.textColor;
+                it.rotDeg = clamp(Number(state.tbDraft.rotateDeg ?? it.rotDeg ?? 0), -180, 180);
+                it.textRotDeg = clamp(Number(state.tbDraft.textRotateDeg ?? it.textRotDeg ?? 0), -180, 180);
+	
+	              // Auto-grow to fit text (never shrinks).
+	              const fit = computeTextboxAutofitNorm({ wNorm: it.w, hNorm: it.h, text: it.text, fontPt: it.fontPt });
+	              const grew = fit.wNorm > it.w + 1e-6 || fit.hNorm > it.h + 1e-6;
+	              if (grew) {
+	                const cx = it.x + it.w / 2;
+	                const cy = it.y + it.h / 2;
+	                it.w = fit.wNorm;
+	                it.h = fit.hNorm;
+	                it.x = clamp(cx - it.w / 2, 0, 1 - it.w);
+	                it.y = clamp(cy - it.h / 2, 0, 1 - it.h);
+		              }
+		              pushTextHistory(it.text);
+		              const geomChanged = it.x !== geomBefore.x || it.y !== geomBefore.y || it.w !== geomBefore.w || it.h !== geomBefore.h;
+		              const tailChanged = JSON.stringify(it.tail ?? null) !== tailBefore;
+		              if (changed || geomChanged || tailChanged) pushHistory();
+		            }
+		          }
+          state.tbDraft = null;
+          el.modalOverlay.classList.remove("show");
+          render();
+        }
+
+        function openClipboardPalette() {
+          if (!state.selection) return;
+          const sel = normalizeSelection(state.selection);
+          if (!sel || sel.ids.length !== 1) return toast("Select a single textbox first", 1100);
+          const it = state.pages[sel.pageIndex]?.elements.find((x) => x.id === sel.primaryId);
+          if (!it || it.type !== "textbox") return toast("Select a textbox first", 1100);
+          if (state.textHistory.length === 0) return toast("No text history yet", 1100);
+          el.clipItems.innerHTML = "";
+          for (const entry of state.textHistory) {
+            const div = document.createElement("div");
+            div.className = "clipItem";
+            div.textContent = entry.text.length > 240 ? entry.text.slice(0, 240) + "…" : entry.text;
+            div.addEventListener("click", () => {
+              it.text = entry.text;
+              el.clipItems.innerHTML = "";
+              el.clipboardPalette.classList.remove("show");
+              pushHistory();
+              render();
+              toast("Pasted from history", 1100);
+            });
+            el.clipItems.appendChild(div);
+          }
+          el.clipboardPalette.classList.add("show");
+
+          // Position near last pointer so Cmd+Shift+V feels contextual.
+          const p = state.lastPointer || { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+          el.clipboardPalette.style.left = "10px";
+          el.clipboardPalette.style.top = "10px";
+          const rect = el.clipboardPalette.getBoundingClientRect();
+          const vpW = window.innerWidth;
+          const vpH = window.innerHeight;
+          const x = clamp(p.x - rect.width / 2, 10, vpW - rect.width - 10);
+          const y = clamp(p.y + 14, 10, vpH - rect.height - 10);
+          el.clipboardPalette.style.left = `${x}px`;
+          el.clipboardPalette.style.top = `${y}px`;
+        }
+
+	        // ---------- Page navigation ----------
+	        function canGoNext() {
+	          const total = state.pages.length;
+	          if (total <= 1) return false;
+	          if (state.activePage <= 0) return total >= 3;
+	          const nextStart = state.activePage + 2;
+	          return nextStart + 1 < total;
+	        }
+	        function canGoPrev() {
+	          const total = state.pages.length;
+	          if (total <= 1) return false;
+	          return state.activePage > 0;
+	        }
+	
+	        function nextSpreadStart() {
+	          if (state.activePage <= 0) return 1;
+	          return state.activePage + 2;
+	        }
+	
+	        function prevSpreadStart() {
+	          if (state.activePage <= 1) return 0;
+	          return state.activePage - 2;
+	        }
+
+        function setActivePage(i) {
+          const total = state.pages.length;
+          const requested = Number(i ?? 0);
+          if (total <= 1 || requested <= 0) state.activePage = 0;
+	          else {
+	            let start = clamp(requested, 1, Math.max(1, total - 2));
+	            if (start % 2 === 0) start -= 1;
+	            state.activePage = start;
+	          }
+	          if (state.activePage <= 0) state.activeSide = "right";
+	          // clear selection when page switches (unless still visible)
+	          const sp = spreadForActive();
+	          if (state.selection && state.selection.pageIndex != null) {
+	            const visible = state.selection.pageIndex === sp.left || state.selection.pageIndex === sp.right;
+	            if (!visible) state.selection = null;
+	          }
+	          scheduleSave();
+	          render();
+	        }
+
+        // ---------- Page flip animation (approx curl using transform-origin at cursor) ----------
+        function forceCanvasCssSize(canvas, cssW, cssH) {
+          const ctx = canvas.getContext("2d");
+          const dpr = window.devicePixelRatio || 1;
+          canvas._cssSize = { w: cssW, h: cssH };
+          canvas.width = Math.max(1, Math.round(cssW * dpr));
+          canvas.height = Math.max(1, Math.round(cssH * dpr));
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+	        function prepareFlipperForward(sp) {
+	          // Flips the RIGHT page (front) whose back is the next page.
+	          // Example spreads: 1, 2-3, 4-5...
+	          if (sp.right == null) return false;
+	          const turningFront = sp.right;
+	          const turningBack = turningFront + 1; // back side of the leaf
+	          const revealRight = turningBack + 1; // page underneath on the right after turn
+	          if (turningBack >= state.pages.length) return false;
+	          if (revealRight >= state.pages.length) return false;
+
+	          const underCanvas = el.canvasRight;
+	          const rightCss = canvasCssSize(el.canvasRight);
+	          forceCanvasCssSize(el.flipFront, rightCss.w, rightCss.h);
+	          forceCanvasCssSize(el.flipBack, rightCss.w, rightCss.h);
+
+	          // Under: right page that will be revealed
+	          renderPageToCanvas(revealRight, underCanvas, "right");
+	          // Leaf faces
+	          renderPageToCanvas(turningFront, el.flipFront, "right");
+	          renderPageToCanvas(turningBack, el.flipBack, "left");
+	          // Position flipper over right slot
+	          const x = el.slotRight.offsetLeft;
+	          const y = el.slotRight.offsetTop;
+	          el.flipper.style.transformOrigin = `0% var(--flip-oy)`;
+          el.flipper.style.left = `${x}px`;
+          el.flipper.style.top = `${y}px`;
+          el.flipper.hidden = false;
+          el.flipper.style.transform = "rotateY(0deg)";
+          return true;
+        }
+
+        function endFlipper() {
+          el.flipper.hidden = true;
+          el.flipper.classList.remove("turning");
+          el.flipper.style.transform = "";
+        }
+
+        function beginFlipForward(ev) {
+          const total = state.pages.length;
+          if (total <= 1) return false;
+          const sp = spreadForActive();
+          // Need a next page after the current right page
+          if (sp.right == null) return false;
+          if (sp.right + 1 >= total) return false;
+
+          if (!prepareFlipperForward(sp)) return false;
+
+          const rightRect = el.slotRight.getBoundingClientRect();
+          const oy = clamp(((ev.clientY - rightRect.top) / rightRect.height) * 100, 0, 100);
+          document.documentElement.style.setProperty("--flip-oy", `${oy}%`);
+          document.documentElement.style.setProperty("--flip-shadow", "0.70");
+          document.documentElement.style.setProperty("--flip-sx", "0%");
+          document.documentElement.style.setProperty("--flip-grad-angle", "90deg");
+
+          const startX = ev.clientX;
+          const startY = ev.clientY;
+          state.drag = {
+            type: "flipForward",
+            startX,
+            startY,
+            lastX: startX,
+            lastY: startY,
+            progress: 0,
+            rightRect,
+            sp,
+            targetIndex: sp.right + 1,
+          };
+          el.flipper.classList.add("turning");
+          return true;
+        }
+
+        function updateFlipForward(ev) {
+          if (!state.drag || state.drag.type !== "flipForward") return;
+          const d = state.drag;
+          d.lastX = ev.clientX;
+          d.lastY = ev.clientY;
+          const w = d.rightRect.width;
+          const dx = d.startX - d.lastX;
+          d.progress = clamp(dx / (w * 0.92), 0, 1);
+          const oy = clamp(((d.lastY - d.rightRect.top) / d.rightRect.height) * 100, 0, 100);
+          document.documentElement.style.setProperty("--flip-oy", `${oy}%`);
+          document.documentElement.style.setProperty("--flip-shadow", String(0.55 + d.progress * 0.35));
+          const angle = -180 * d.progress;
+          el.flipper.style.transform = `rotateY(${angle}deg)`;
+        }
+
+        function finishFlipForward() {
+          if (!state.drag || state.drag.type !== "flipForward") return;
+          const d = state.drag;
+          const shouldComplete = d.progress > 0.42;
+          const from = d.progress;
+          const to = shouldComplete ? 1 : 0;
+          const duration = 220 + Math.round(Math.abs(to - from) * 220);
+          el.flipper.style.transition = `transform ${duration}ms cubic-bezier(.2,.8,.2,1)`;
+          el.flipper.style.transform = `rotateY(${-180 * to}deg)`;
+
+          window.setTimeout(() => {
+            el.flipper.style.transition = "";
+            endFlipper();
+            if (shouldComplete) setActivePage(d.targetIndex);
+            else render(); // restore
+          }, duration + 12);
+          state.drag = null;
+        }
+
+        function prepareFlipperBackward(sp) {
+          // Flips the LEFT page (front) back; its back face is the previous right page.
+          if (sp.left == null) return false;
+          const turningFront = sp.left;
+          const turningBack = turningFront - 1; // back side of the leaf
+          if (turningBack < 0) return false;
+          const revealLeft = turningFront - 2; // page underneath revealed on the left (may be blank before cover)
+
+          const underCanvas = el.canvasLeft;
+          const leftCss = canvasCssSize(el.canvasLeft);
+          forceCanvasCssSize(el.flipFront, leftCss.w, leftCss.h);
+          forceCanvasCssSize(el.flipBack, leftCss.w, leftCss.h);
+
+          // Under: left page that will be revealed
+          renderPageToCanvas(revealLeft, underCanvas, "left");
+          // Leaf faces
+          renderPageToCanvas(turningFront, el.flipFront, "left");
+          renderPageToCanvas(turningBack, el.flipBack, "right");
+
+          const x = el.slotLeft.offsetLeft;
+          const y = el.slotLeft.offsetTop;
+          el.flipper.style.transformOrigin = `100% var(--flip-oy)`;
+          el.flipper.style.left = `${x}px`;
+          el.flipper.style.top = `${y}px`;
+          el.flipper.hidden = false;
+          el.flipper.style.transform = "rotateY(0deg)";
+          return true;
+        }
+
+        function beginFlipBackward(ev) {
+          const total = state.pages.length;
+          if (total <= 1) return false;
+          const sp = spreadForActive();
+          if (sp.left == null) return false;
+          if (sp.left - 1 < 0) return false;
+
+          if (!prepareFlipperBackward(sp)) return false;
+
+          const leftRect = el.slotLeft.getBoundingClientRect();
+          const oy = clamp(((ev.clientY - leftRect.top) / leftRect.height) * 100, 0, 100);
+          document.documentElement.style.setProperty("--flip-oy", `${oy}%`);
+          document.documentElement.style.setProperty("--flip-shadow", "0.70");
+          document.documentElement.style.setProperty("--flip-sx", "100%");
+          document.documentElement.style.setProperty("--flip-grad-angle", "270deg");
+
+          const startX = ev.clientX;
+          const startY = ev.clientY;
+          state.drag = {
+            type: "flipBackward",
+            startX,
+            startY,
+            lastX: startX,
+            lastY: startY,
+            progress: 0,
+            leftRect,
+            sp,
+            targetIndex: sp.left - 1,
+          };
+          el.flipper.classList.add("turning");
+          return true;
+        }
+
+        function updateFlipBackward(ev) {
+          if (!state.drag || state.drag.type !== "flipBackward") return;
+          const d = state.drag;
+          d.lastX = ev.clientX;
+          d.lastY = ev.clientY;
+          const w = d.leftRect.width;
+          const dx = d.lastX - d.startX;
+          d.progress = clamp(dx / (w * 0.92), 0, 1);
+          const oy = clamp(((d.lastY - d.leftRect.top) / d.leftRect.height) * 100, 0, 100);
+          document.documentElement.style.setProperty("--flip-oy", `${oy}%`);
+          document.documentElement.style.setProperty("--flip-shadow", String(0.55 + d.progress * 0.35));
+          const angle = 180 * d.progress;
+          el.flipper.style.transform = `rotateY(${angle}deg)`;
+        }
+
+        function finishFlipBackward() {
+          if (!state.drag || state.drag.type !== "flipBackward") return;
+          const d = state.drag;
+          const shouldComplete = d.progress > 0.42;
+          const from = d.progress;
+          const to = shouldComplete ? 1 : 0;
+          const duration = 220 + Math.round(Math.abs(to - from) * 220);
+          el.flipper.style.transition = `transform ${duration}ms cubic-bezier(.2,.8,.2,1)`;
+          el.flipper.style.transform = `rotateY(${180 * to}deg)`;
+
+          window.setTimeout(() => {
+            el.flipper.style.transition = "";
+            endFlipper();
+            if (shouldComplete) setActivePage(d.targetIndex);
+            else render();
+          }, duration + 12);
+          state.drag = null;
+        }
+
+        function autoFlipForward() {
+          if (state.drag || state.interaction) return false;
+          const total = state.pages.length;
+          if (total <= 1) return false;
+          const sp = spreadForActive();
+          if (sp.right == null) return false;
+          if (sp.right + 1 >= total) return false;
+          if (!prepareFlipperForward(sp)) return false;
+
+          document.documentElement.style.setProperty("--flip-oy", `50%`);
+          document.documentElement.style.setProperty("--flip-shadow", "0.70");
+          document.documentElement.style.setProperty("--flip-sx", "0%");
+          document.documentElement.style.setProperty("--flip-grad-angle", "90deg");
+          el.flipper.classList.add("turning");
+
+          const targetIndex = sp.right + 1;
+          const duration = 420;
+          el.flipper.style.transition = `transform ${duration}ms cubic-bezier(.2,.8,.2,1)`;
+          el.flipper.style.transform = `rotateY(-180deg)`;
+          window.setTimeout(() => {
+            el.flipper.style.transition = "";
+            endFlipper();
+            setActivePage(targetIndex);
+          }, duration + 12);
+          return true;
+        }
+
+        function autoFlipBackward() {
+          if (state.drag || state.interaction) return false;
+          const total = state.pages.length;
+          if (total <= 1) return false;
+          const sp = spreadForActive();
+          if (sp.left == null) return false;
+          if (sp.left - 1 < 0) return false;
+          if (!prepareFlipperBackward(sp)) return false;
+
+          document.documentElement.style.setProperty("--flip-oy", `50%`);
+          document.documentElement.style.setProperty("--flip-shadow", "0.70");
+          document.documentElement.style.setProperty("--flip-sx", "100%");
+          document.documentElement.style.setProperty("--flip-grad-angle", "270deg");
+          el.flipper.classList.add("turning");
+
+          const targetIndex = sp.left - 1;
+          const duration = 420;
+          el.flipper.style.transition = `transform ${duration}ms cubic-bezier(.2,.8,.2,1)`;
+          el.flipper.style.transform = `rotateY(180deg)`;
+          window.setTimeout(() => {
+            el.flipper.style.transition = "";
+            endFlipper();
+            setActivePage(targetIndex);
+          }, duration + 12);
+          return true;
+        }
+
+        // ---------- Pointer interaction (editing + flip) ----------
+        function pageSideFromCanvas(canvas) {
+          return canvas === el.canvasLeft ? "left" : "right";
+        }
+
+        function isNearEdge(canvas, pPx, side) {
+          const { w } = canvasCssSize(canvas);
+          if (!w) return false;
+          if (pPx.x < 0 || pPx.x > w) return false; // avoid triggering flips from off-page margin
+          const edge = 46;
+          if (side === "right") return pPx.x >= w - edge;
+          return pPx.x <= edge;
+        }
+
+	        function beginPointerDownOnCanvas(canvas, side, pPx, ev) {
+	          const sp = spreadForActive();
+	          const pageIndex = side === "left" ? sp.left : sp.right;
+	
+	          if (pageIndex == null) return;
+	          state.activeSide = side;
+	          scheduleSave();
+	          const page = state.pages[pageIndex];
+	          if (!page) return;
+
+          const hit = findHit(pageIndex, canvas, pPx);
+
+          // Page peel: if starting on the outer edge and not grabbing an element, allow drag flip (works in any tool).
+          if (!hit && state.pages.length > 1) {
+            if (side === "left" && isNearEdge(canvas, pPx, "left")) {
+              if (beginFlipBackward(ev)) return;
+            }
+            if (side === "right" && isNearEdge(canvas, pPx, "right")) {
+              if (beginFlipForward(ev)) return;
+            }
+          }
+
+          // Always allow selecting + dragging existing elements (no separate Select tool).
+          if (hit) {
+            const handle =
+              hit.type === "divider"
+                ? dividerHandleAt(canvas, hit, pPx)
+                : hit.type === "textbox"
+                  ? textboxHandleAt(canvas, hit, pPx)
+                  : "move";
+
+            const existingSel = state.selection && state.selection.pageIndex === pageIndex ? state.selection : null;
+            const isSelected = existingSel ? existingSel.ids.includes(hit.id) : false;
+
+            // Shift-click toggles selection without starting a drag.
+            if (ev.shiftKey) {
+              const ids = existingSel ? [...existingSel.ids] : [];
+              const idx = ids.indexOf(hit.id);
+              if (idx >= 0) ids.splice(idx, 1);
+              else ids.push(hit.id);
+              if (ids.length === 0) setSelection(null);
+              else setSelection({ pageIndex, ids, primaryId: hit.id });
+              ev.preventDefault();
+              return;
+            }
+
+            // Multi-select: drag inside an already-selected item moves the whole selection.
+            if (isSelected && existingSel && existingSel.ids.length > 1 && handle === "move") {
+              const page = state.pages[pageIndex];
+              const origById = {};
+              for (const id of existingSel.ids) {
+                const it = page?.elements.find((x) => x.id === id);
+                if (it) origById[id] = deepClone(it);
+              }
+              state.interaction = {
+                mode: "groupMove",
+                pageIndex,
+                side,
+                ids: [...existingSel.ids],
+                startNorm: pxToNorm(canvas, pPx),
+                origById,
+                snapMarker: null,
+              };
+              ev.preventDefault();
+              canvas.setPointerCapture(ev.pointerId);
+              return;
+            }
+
+            // If clicking a handle in a multi-select, focus that one item for precise editing.
+            if (isSelected && existingSel && existingSel.ids.length > 1 && handle !== "move") {
+              setSelection({ pageIndex, id: hit.id });
+            } else if (!isSelected) {
+              setSelection({ pageIndex, id: hit.id });
+            }
+
+            state.interaction = {
+              mode: "transform",
+              pageIndex,
+              id: hit.id,
+              side,
+              handle,
+              startNorm: pxToNorm(canvas, pPx),
+              orig: deepClone(hit),
+              snapMarker: null,
+            };
+            ev.preventDefault();
+            canvas.setPointerCapture(ev.pointerId);
+            return;
+          }
+
+          if (state.tool === "divider") {
+            state.interaction = {
+              mode: "drawDivider",
+              pageIndex,
+              side,
+              a0Px: pPx,
+              currentPx: pPx,
+              snapMarker: null,
+            };
+            setSelection(null);
+            canvas.setPointerCapture(ev.pointerId);
+            ev.preventDefault();
+            return;
+          }
+
+          if (state.tool === "textbox") {
+            state.interaction = {
+              mode: "drawTextbox",
+              pageIndex,
+              side,
+              startPx: pPx,
+              currentPx: pPx,
+            };
+            setSelection(null);
+            canvas.setPointerCapture(ev.pointerId);
+            ev.preventDefault();
+            return;
+          }
+
+          // edit mode: click empty space clears selection
+          setSelection(null);
+          render();
+        }
+
+        function onPointerDownCanvas(ev) {
+          const canvas = ev.currentTarget;
+          const side = pageSideFromCanvas(canvas);
+          const pPx = toCanvasPoint(canvas, ev);
+          beginPointerDownOnCanvas(canvas, side, pPx, ev);
+        }
+
+        // Allows starting drags slightly off the page (for edge-to-edge dividers)
+        function onPointerDownMargin(ev) {
+          const side = ev.currentTarget === el.marginLeft ? "left" : "right";
+          const canvas = side === "left" ? el.canvasLeft : el.canvasRight;
+          const pPx = toCanvasPoint(canvas, ev);
+          beginPointerDownOnCanvas(canvas, side, pPx, ev);
+        }
+
+        function onPointerMoveCanvas(ev) {
+          if (state.drag?.type === "flipForward") {
+            updateFlipForward(ev);
+            return;
+          }
+          if (state.drag?.type === "flipBackward") {
+            updateFlipBackward(ev);
+            return;
+          }
+          if (!state.interaction) return;
+          const canvas = ev.currentTarget;
+          const side = pageSideFromCanvas(canvas);
+          if (side !== state.interaction.side) return;
+          const pPx = toCanvasPoint(canvas, ev);
+
+          if (state.interaction.mode === "drawDivider") {
+            const snap = ev.altKey ? { p: pPx, marker: null } : getSnap(state.interaction.pageIndex, canvas, pPx);
+            state.interaction.currentPx = snap.p;
+            state.interaction.snapMarker = snap.marker;
+            render();
+            // preview overlay by temporarily adding a marker in interaction; rendering shows marker; line preview drawn as selection
+            const preview = {
+              type: "divider",
+              a: pxToNorm(canvas, state.interaction.a0Px),
+              b: pxToNorm(canvas, snap.p),
+              widthIn: state.lineWidthIn,
+              color: state.dividerColor,
+            };
+            // draw preview on top
+            const ctx = canvas.getContext("2d");
+            const { w, h } = canvasCssSize(canvas);
+            const clipped = clipSegmentToUnitRect(preview.a, preview.b);
+            if (!clipped) return;
+            const a = { x: clipped.a.x * w, y: clipped.a.y * h };
+            const b = { x: clipped.b.x * w, y: clipped.b.y * h };
+            const ppi = pxPerIn(canvas);
+            ctx.save();
+            ctx.strokeStyle = "rgb(125 211 252 / 0.6)";
+            ctx.lineWidth = preview.widthIn * ppi;
+            ctx.lineCap = "round";
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
+            ctx.restore();
+          } else if (state.interaction.mode === "drawTextbox") {
+            state.interaction.currentPx = pPx;
+            render();
+            const ctx = canvas.getContext("2d");
+            const r = rectFromPoints(state.interaction.startPx, pPx, ev.shiftKey);
+            ctx.save();
+            ctx.strokeStyle = "rgb(125 211 252 / 0.8)";
+            ctx.lineWidth = 2;
+            ctx.setLineDash([6, 5]);
+            ctx.strokeRect(r.x, r.y, r.w, r.h);
+            ctx.restore();
+          } else if (state.interaction.mode === "groupMove") {
+            const ia = state.interaction;
+            const page = state.pages[ia.pageIndex];
+            if (!page) return;
+            const curNorm = pxToNorm(canvas, pPx);
+            const dx = curNorm.x - ia.startNorm.x;
+            const dy = curNorm.y - ia.startNorm.y;
+            ia.snapMarker = null;
+
+	            for (const id of ia.ids) {
+	              const it = page.elements.find((x) => x.id === id);
+	              const orig = ia.origById?.[id];
+	              if (!it || !orig) continue;
+	              if (it.type === "divider") {
+	                it.a = { x: clampDividerNorm(orig.a.x + dx), y: clampDividerNorm(orig.a.y + dy) };
+	                it.b = { x: clampDividerNorm(orig.b.x + dx), y: clampDividerNorm(orig.b.y + dy) };
+	              } else if (it.type === "textbox") {
+	                it.x = clamp(orig.x + dx, 0, 1 - orig.w);
+	                it.y = clamp(orig.y + dy, 0, 1 - orig.h);
+                  if (orig.tail?.to && it.tail?.to) {
+                    it.tail.to = {
+                      x: clampDividerNorm(orig.tail.to.x + (it.x - orig.x)),
+                      y: clampDividerNorm(orig.tail.to.y + (it.y - orig.y)),
+                    };
+                  }
+	              }
+	            }
+            render();
+          } else if (state.interaction.mode === "transform") {
+            const ia = state.interaction;
+            const page = state.pages[ia.pageIndex];
+            const it = page?.elements.find((x) => x.id === ia.id);
+            if (!it) return;
+            const curNorm = pxToNorm(canvas, pPx);
+            const dx = curNorm.x - ia.startNorm.x;
+            const dy = curNorm.y - ia.startNorm.y;
+            ia.snapMarker = null;
+
+            if (it.type === "divider") {
+              if (ia.handle === "a" || ia.handle === "b") {
+                const snap = ev.altKey ? { p: pPx, marker: null } : getSnap(ia.pageIndex, canvas, pPx, it.id);
+                ia.snapMarker = snap.marker;
+                const snapped = pxToNorm(canvas, snap.p);
+	                if (ia.handle === "a") {
+	                  it.a = { x: clampDividerNorm(snapped.x), y: clampDividerNorm(snapped.y) };
+	                  it.b = ia.orig.b;
+	                } else {
+	                  it.b = { x: clampDividerNorm(snapped.x), y: clampDividerNorm(snapped.y) };
+	                  it.a = ia.orig.a;
+	                }
+	              } else {
+	                // move / mid
+	                it.a = { x: clampDividerNorm(ia.orig.a.x + dx), y: clampDividerNorm(ia.orig.a.y + dy) };
+	                it.b = { x: clampDividerNorm(ia.orig.b.x + dx), y: clampDividerNorm(ia.orig.b.y + dy) };
+	              }
+              render();
+              return;
+            }
+
+	            if (it.type === "textbox") {
+	              const minW = 0.02;
+	              const minH = 0.02;
+	
+	              if (ia.handle === "tail") {
+	                const snap = ev.altKey ? { p: pPx, marker: null } : getSnapForTail(ia.pageIndex, canvas, pPx, it.id);
+	                ia.snapMarker = snap.marker;
+	                const snapped = pxToNorm(canvas, snap.p);
+	                if (!it.tail || !it.tail.to) {
+	                  it.tail = { style: it.shape === "cloud" ? "dots" : "triangle", to: { x: snapped.x, y: snapped.y } };
+	                }
+	                it.tail.style = it.tail.style || (it.shape === "cloud" ? "dots" : "triangle");
+	                it.tail.to = { x: clampDividerNorm(snapped.x), y: clampDividerNorm(snapped.y) };
+	                render();
+	                return;
+	              }
+
+	              if (ia.handle === "move") {
+	                if (!ev.altKey) {
+	                  const snap = getSnap(ia.pageIndex, canvas, pPx, null);
+                  ia.snapMarker = snap.marker;
+                  const snapped = pxToNorm(canvas, snap.p);
+                  const offX = ia.startNorm.x - ia.orig.x;
+                  const offY = ia.startNorm.y - ia.orig.y;
+                  it.x = clamp(snapped.x - offX, 0, 1 - ia.orig.w);
+                  it.y = clamp(snapped.y - offY, 0, 1 - ia.orig.h);
+                } else {
+                  it.x = clamp(ia.orig.x + dx, 0, 1 - ia.orig.w);
+                  it.y = clamp(ia.orig.y + dy, 0, 1 - ia.orig.h);
+                }
+                if (ia.orig.tail?.to && it.tail?.to) {
+                  it.tail.to = {
+                    x: clampDividerNorm(ia.orig.tail.to.x + (it.x - ia.orig.x)),
+                    y: clampDividerNorm(ia.orig.tail.to.y + (it.y - ia.orig.y)),
+                  };
+                }
+                render();
+                return;
+              }
+
+              // corner resize with diagonal-opposite anchor
+              const anchor = {
+                x: ia.handle.includes("w") ? ia.orig.x + ia.orig.w : ia.orig.x,
+                y: ia.handle.includes("n") ? ia.orig.y + ia.orig.h : ia.orig.y,
+              };
+              let nx = ia.orig.x;
+              let ny = ia.orig.y;
+              let nw = ia.orig.w;
+              let nh = ia.orig.h;
+
+              let cornerNorm = curNorm;
+              if (!ev.altKey) {
+                const snap = getSnap(ia.pageIndex, canvas, pPx, null);
+                ia.snapMarker = snap.marker;
+                cornerNorm = pxToNorm(canvas, snap.p);
+              }
+
+              if (ia.handle === "n") {
+                nx = ia.orig.x;
+                ny = clamp(cornerNorm.y, 0, ia.orig.y + ia.orig.h - minH);
+                nw = ia.orig.w;
+                nh = ia.orig.y + ia.orig.h - ny;
+              } else if (ia.handle === "s") {
+                nx = ia.orig.x;
+                ny = ia.orig.y;
+                nw = ia.orig.w;
+                nh = clamp(cornerNorm.y, ny + minH, 1) - ny;
+              } else if (ia.handle === "w") {
+                nx = clamp(cornerNorm.x, 0, ia.orig.x + ia.orig.w - minW);
+                ny = ia.orig.y;
+                nw = ia.orig.x + ia.orig.w - nx;
+                nh = ia.orig.h;
+              } else if (ia.handle === "e") {
+                nx = ia.orig.x;
+                ny = ia.orig.y;
+                nw = clamp(cornerNorm.x, nx + minW, 1) - nx;
+                nh = ia.orig.h;
+              } else if (ia.handle === "nw") {
+                nx = clamp(cornerNorm.x, 0, anchor.x - minW);
+                ny = clamp(cornerNorm.y, 0, anchor.y - minH);
+                nw = anchor.x - nx;
+                nh = anchor.y - ny;
+              } else if (ia.handle === "ne") {
+                nx = ia.orig.x;
+                ny = clamp(cornerNorm.y, 0, anchor.y - minH);
+                nw = clamp(cornerNorm.x, nx + minW, 1) - nx;
+                nh = anchor.y - ny;
+              } else if (ia.handle === "sw") {
+                nx = clamp(cornerNorm.x, 0, anchor.x - minW);
+                ny = ia.orig.y;
+                nw = anchor.x - nx;
+                nh = clamp(cornerNorm.y, ny + minH, 1) - ny;
+              } else if (ia.handle === "se") {
+                nx = ia.orig.x;
+                ny = ia.orig.y;
+                nw = clamp(cornerNorm.x, nx + minW, 1) - nx;
+                nh = clamp(cornerNorm.y, ny + minH, 1) - ny;
+              }
+
+              if (ev.shiftKey && ["nw", "ne", "sw", "se"].includes(ia.handle)) {
+                const s = Math.max(nw, nh);
+                nw = s;
+                nh = s;
+                // adjust origin to keep anchor pinned
+                if (ia.handle === "nw") {
+                  nx = anchor.x - s;
+                  ny = anchor.y - s;
+                } else if (ia.handle === "ne") {
+                  nx = ia.orig.x;
+                  ny = anchor.y - s;
+                } else if (ia.handle === "sw") {
+                  nx = anchor.x - s;
+                  ny = ia.orig.y;
+                }
+                // se keeps top-left
+              }
+
+              nx = clamp(nx, 0, 1 - minW);
+              ny = clamp(ny, 0, 1 - minH);
+              nw = clamp(nw, minW, 1 - nx);
+              nh = clamp(nh, minH, 1 - ny);
+              it.x = nx;
+              it.y = ny;
+              it.w = nw;
+              it.h = nh;
+              if (ia.orig.tail?.to && it.tail?.to) {
+                it.tail.to = {
+                  x: clampDividerNorm(ia.orig.tail.to.x + (it.x - ia.orig.x)),
+                  y: clampDividerNorm(ia.orig.tail.to.y + (it.y - ia.orig.y)),
+                };
+              }
+              render();
+              return;
+            }
+          }
+        }
+
+        function onPointerUpCanvas(ev) {
+          if (state.drag?.type === "flipForward") {
+            finishFlipForward();
+            return;
+          }
+          if (state.drag?.type === "flipBackward") {
+            finishFlipBackward();
+            return;
+          }
+          if (!state.interaction) return;
+          const canvas = ev.currentTarget;
+          const side = pageSideFromCanvas(canvas);
+          if (side !== state.interaction.side) return;
+
+          if (state.interaction.mode === "drawDivider") {
+            const { pageIndex, a0Px, currentPx } = state.interaction;
+            state.interaction = null;
+            const a = pxToNorm(canvas, a0Px);
+            const b = pxToNorm(canvas, currentPx);
+            const clipped = clipSegmentToUnitRect(a, b);
+            if (!clipped) return render();
+            const len = Math.sqrt((clipped.a.x - clipped.b.x) ** 2 + (clipped.a.y - clipped.b.y) ** 2);
+            if (len < 0.002) return render();
+            addDivider(pageIndex, clipped.a, clipped.b, state.lineWidthIn, state.dividerColor);
+            pushHistory();
+            render();
+            return;
+          }
+
+          if (state.interaction.mode === "drawTextbox") {
+            const { pageIndex, startPx, currentPx } = state.interaction;
+            state.interaction = null;
+            const rPx0 = rectFromPoints(startPx, currentPx, ev.shiftKey);
+            const { w, h } = canvasCssSize(canvas);
+            const x0 = clamp(rPx0.x, 0, w);
+            const y0 = clamp(rPx0.y, 0, h);
+            const x1 = clamp(rPx0.x + rPx0.w, 0, w);
+            const y1 = clamp(rPx0.y + rPx0.h, 0, h);
+            const rPx = { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) };
+            if (rPx.w < 10 || rPx.h < 10) return render();
+            const rNorm = { x: rPx.x / w, y: rPx.y / h, w: rPx.w / w, h: rPx.h / h };
+            addTextbox(pageIndex, rNorm);
+            pushHistory();
+            render();
+            return;
+          }
+
+          if (state.interaction.mode === "groupMove") {
+            const ia = state.interaction;
+            const page = state.pages[ia.pageIndex];
+            let changed = false;
+            if (page) {
+              for (const id of ia.ids || []) {
+                const cur = page.elements.find((x) => x.id === id);
+                const orig = ia.origById?.[id];
+                if (!cur || !orig) continue;
+                if (cur.type === "divider") {
+                  if (
+                    cur.a.x !== orig.a.x ||
+                    cur.a.y !== orig.a.y ||
+                    cur.b.x !== orig.b.x ||
+                    cur.b.y !== orig.b.y
+                  )
+                    changed = true;
+                } else if (cur.type === "textbox") {
+                  if (cur.x !== orig.x || cur.y !== orig.y || cur.w !== orig.w || cur.h !== orig.h) changed = true;
+                }
+                if (changed) break;
+              }
+            }
+            state.interaction = null;
+            if (changed) pushHistory();
+            render();
+            return;
+          }
+
+          if (state.interaction.mode === "transform") {
+            const ia = state.interaction;
+            const page = state.pages[ia.pageIndex];
+            const cur = page?.elements.find((x) => x.id === ia.id);
+            let changed = false;
+            if (cur && ia.orig) {
+              if (cur.type === "divider") {
+                const o = ia.orig;
+                changed = cur.a.x !== o.a.x || cur.a.y !== o.a.y || cur.b.x !== o.b.x || cur.b.y !== o.b.y;
+	              } else if (cur.type === "textbox") {
+	                const o = ia.orig;
+	                const tailChanged = JSON.stringify(cur.tail ?? null) !== JSON.stringify(o.tail ?? null);
+	                changed = cur.x !== o.x || cur.y !== o.y || cur.w !== o.w || cur.h !== o.h || tailChanged;
+	              }
+	            }
+            state.interaction = null;
+            if (changed) pushHistory();
+            render();
+            return;
+          }
+        }
+
+        function rectFromPoints(a, b, forceSquare) {
+          let x = Math.min(a.x, b.x);
+          let y = Math.min(a.y, b.y);
+          let w = Math.abs(a.x - b.x);
+          let h = Math.abs(a.y - b.y);
+          if (forceSquare) {
+            const s = Math.max(w, h);
+            w = s;
+            h = s;
+            if (b.x < a.x) x = a.x - s;
+            if (b.y < a.y) y = a.y - s;
+          }
+          return { x, y, w, h };
+        }
+
+        // ---------- Double click to edit textbox ----------
+        function onDblClickCanvas(ev) {
+          const canvas = ev.currentTarget;
+          const side = pageSideFromCanvas(canvas);
+          const sp = spreadForActive();
+          const pageIndex = side === "left" ? sp.left : sp.right;
+          if (pageIndex == null) return;
+          const pPx = toCanvasPoint(canvas, ev);
+          const hit = findHit(pageIndex, canvas, pPx);
+          if (hit && hit.type === "textbox") {
+            setSelection({ pageIndex, id: hit.id });
+            openTextboxEditor(hit);
+          }
+        }
+
+        // ---------- Import image ----------
+        async function importImageFile(file) {
+          if (!file) return;
+          const reader = new FileReader();
+          const src = await new Promise((resolve, reject) => {
+            reader.onerror = () => reject(new Error("Failed to read image"));
+            reader.onload = () => resolve(reader.result);
+            reader.readAsDataURL(file);
+          });
+          const img = new Image();
+          img.decoding = "async";
+          img.src = src;
+          await new Promise((resolve, reject) => {
+            img.onload = resolve;
+            img.onerror = reject;
+          });
+
+          const ar = img.naturalWidth / img.naturalHeight;
+          const arPage = PAGE_IN.w / PAGE_IN.h;
+          const arSpread = (PAGE_IN.w * 2) / PAGE_IN.h;
+          const scope = Math.abs(ar - arSpread) < Math.abs(ar - arPage) ? "spread" : "page";
+
+          const sp = spreadForActive();
+          if (scope === "spread" && sp.left != null && sp.right != null) {
+            state.pages[sp.left].background = { src, scope: "spread" };
+            state.pages[sp.right].background = { src, scope: "spread" };
+            toast("Imported background for spread", 1400);
+          } else {
+            const target = sp.activeSide === "left" ? sp.left : sp.right;
+            if (target != null) state.pages[target].background = { src, scope: "page" };
+            toast("Imported background for page", 1400);
+          }
+          pushHistory();
+          render();
+        }
+
+        // ---------- Export PNG ----------
+        function renderToExportCanvas(pageIndex, widthPx, heightPx, side = "page", pairIndex = null) {
+          const c = document.createElement("canvas");
+          c.width = widthPx;
+          c.height = heightPx;
+          const ctx = c.getContext("2d");
+          ctx.fillStyle = "#fbfbf8";
+          ctx.fillRect(0, 0, widthPx, heightPx);
+
+          const page = pageIndex != null ? state.pages[pageIndex] : null;
+          if (!page) return c;
+
+          // background
+          if (page.background?.src) {
+            const img = loadImage(page.background.src);
+            if (img.complete) {
+              if (page.background.scope === "spread" && side === "spread") drawImageCover(ctx, img, 0, 0, widthPx, heightPx);
+              else if (page.background.scope === "spread" && side === "page" && pairIndex != null) {
+                // For page export with spread bg, draw the full spread and crop the half.
+                const fullW = widthPx * 2;
+                const off = pairIndex === "left" ? 0 : -widthPx;
+                ctx.save();
+                ctx.translate(off, 0);
+                drawImageCover(ctx, img, 0, 0, fullW, heightPx);
+                ctx.restore();
+              } else drawImageCover(ctx, img, 0, 0, widthPx, heightPx);
+            }
+          }
+
+          const ppi = widthPx / PAGE_IN.w;
+
+          // dividers
+	          for (const it of page.elements) {
+	            if (it.type !== "divider") continue;
+	            const a = { x: it.a.x * widthPx, y: it.a.y * heightPx };
+	            const b = { x: it.b.x * widthPx, y: it.b.y * heightPx };
+	            ctx.lineCap = "round";
+	            ctx.lineJoin = "round";
+	            const lw = it.widthIn * ppi;
+	            ctx.strokeStyle = it.color;
+	            ctx.lineWidth = lw;
+	            ctx.beginPath();
+	            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
+          }
+
+          // textboxes
+	          for (const it of page.elements) {
+	            if (it.type !== "textbox") continue;
+	            const r = { x: it.x * widthPx, y: it.y * heightPx, w: it.w * widthPx, h: it.h * heightPx };
+	            drawTextboxTail(ctx, { w: widthPx, h: heightPx }, it, r, ppi);
+	            ctx.save();
+	            renderTextboxShapePath(ctx, r, it.shape);
+	            ctx.fillStyle = it.fill;
+	            ctx.fill();
+	            ctx.lineWidth = Math.max(1, it.borderIn * ppi);
+	            ctx.strokeStyle = it.stroke;
+	            ctx.stroke();
+	            ctx.restore();
+	            const fontPx = (it.fontPt / 72) * ppi;
+	            ctx.fillStyle = it.textColor;
+	            ctx.font = `${Math.max(10, fontPx)}px ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial`;
+	            const pad = Math.max(10, 0.08 * ppi);
+	            drawTextboxText(ctx, it.text, r, pad, fontPx, { center: true });
+	          }
+
+          return c;
+        }
+
+        async function downloadCanvasPng(canvas, filename) {
+          const a = document.createElement("a");
+          a.download = filename;
+          if (canvas.toBlob) {
+            const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+            if (blob) {
+              a.href = URL.createObjectURL(blob);
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+              return;
+            }
+          }
+          a.href = canvas.toDataURL("image/png");
+          a.click();
+        }
+
+        async function exportCurrent() {
+          const scope = state.exportScope;
+          const sp = spreadForActive();
+          const dpi = DEFAULT_DPI;
+          const pageW = Math.round(PAGE_IN.w * dpi);
+          const pageH = Math.round(PAGE_IN.h * dpi);
+
+          if (scope === "spread" && sp.left != null && sp.right != null) {
+            const spreadW = pageW * 2;
+            const spreadH = pageH;
+            // Render spread into one canvas.
+            const c = document.createElement("canvas");
+            c.width = spreadW;
+            c.height = spreadH;
+            const ctx = c.getContext("2d");
+            ctx.fillStyle = "#fbfbf8";
+            ctx.fillRect(0, 0, spreadW, spreadH);
+
+            // background: if both pages share a spread background, draw once across the spread
+            const left = state.pages[sp.left];
+            const right = state.pages[sp.right];
+            const spreadBgSrc =
+              left?.background?.scope === "spread" && right?.background?.scope === "spread" && left.background.src === right.background.src
+                ? left.background.src
+                : null;
+            if (spreadBgSrc) {
+              const img = loadImage(spreadBgSrc);
+              if (img.complete) drawImageCover(ctx, img, 0, 0, spreadW, spreadH);
+            }
+
+            // Render left then right pages with cropped spread bg if needed
+            const leftCanvas = renderToExportCanvas(sp.left, pageW, pageH, "page", "left");
+            const rightCanvas = renderToExportCanvas(sp.right, pageW, pageH, "page", "right");
+            ctx.drawImage(leftCanvas, 0, 0);
+            ctx.drawImage(rightCanvas, pageW, 0);
+            await downloadCanvasPng(c, `comic-spread-${sp.left + 1}-${sp.right + 1}.png`);
+            return;
+          }
+
+          // page export
+          const pageIndex = sp.activeSide === "left" ? sp.left : sp.right;
+          if (pageIndex == null) return;
+          const pairSide = sp.activeSide;
+          const c = renderToExportCanvas(pageIndex, pageW, pageH, "page", pairSide);
+          await downloadCanvasPng(c, `comic-page-${pageIndex + 1}.png`);
+        }
+
+        function exportPairs() {
+          // Returns an array of { left, right } spread pairs (0-based indices) that exist.
+          const out = [];
+          for (let i = 0; i < state.pages.length; i += 2) {
+            const left = i;
+            const right = i + 1 < state.pages.length ? i + 1 : null;
+            out.push({ left, right });
+          }
+          return out;
+        }
+
+        function buildExportList() {
+          el.exportList.innerHTML = "";
+          const scope = state.exportScope;
+          const total = state.pages.length;
+          const sp = spreadForActive();
+          const activePageIndex = sp.activeSide === "left" ? sp.left : sp.right;
+
+          if (scope === "spread") {
+            const pairs = exportPairs().filter((p) => p.right != null);
+            for (const p of pairs) {
+              const label = `Spread ${p.left + 1}-${p.right + 1}`;
+              const item = document.createElement("label");
+              item.className = "exportItem";
+              const cb = document.createElement("input");
+              cb.type = "checkbox";
+              cb.dataset.kind = "spread";
+              cb.dataset.left = String(p.left);
+              cb.checked = p.left === (activePageIndex != null ? activePageIndex - (activePageIndex % 2) : 0);
+              const span = document.createElement("span");
+              span.textContent = label;
+              item.appendChild(cb);
+              item.appendChild(span);
+              el.exportList.appendChild(item);
+            }
+            return;
+          }
+
+          // page list
+          for (let i = 0; i < total; i++) {
+            const item = document.createElement("label");
+            item.className = "exportItem";
+            const cb = document.createElement("input");
+            cb.type = "checkbox";
+            cb.dataset.kind = "page";
+            cb.dataset.page = String(i);
+            cb.checked = i === (activePageIndex ?? 0);
+            const span = document.createElement("span");
+            span.textContent = `Page ${i + 1}`;
+            item.appendChild(cb);
+            item.appendChild(span);
+            el.exportList.appendChild(item);
+          }
+        }
+
+        function openExportDialog() {
+          if (state.drag || state.interaction) return;
+          ensureMinPages();
+          buildExportList();
+          el.exportOverlay.classList.add("show");
+        }
+
+        function closeExportDialog() {
+          el.exportOverlay.classList.remove("show");
+        }
+
+        async function exportSelectedFromDialog() {
+          const scope = state.exportScope;
+          const dpi = DEFAULT_DPI;
+          const pageW = Math.round(PAGE_IN.w * dpi);
+          const pageH = Math.round(PAGE_IN.h * dpi);
+
+          const checks = [...el.exportList.querySelectorAll("input[type=checkbox]:checked")];
+          if (checks.length === 0) return toast("Select at least one item", 1200);
+
+          if (scope === "spread") {
+            for (const cb of checks) {
+              const left = Number(cb.dataset.left);
+              const right = left + 1;
+              if (!Number.isFinite(left) || right >= state.pages.length) continue;
+
+              const spreadW = pageW * 2;
+              const spreadH = pageH;
+              const c = document.createElement("canvas");
+              c.width = spreadW;
+              c.height = spreadH;
+              const ctx = c.getContext("2d");
+              ctx.fillStyle = "#fbfbf8";
+              ctx.fillRect(0, 0, spreadW, spreadH);
+
+              const leftPage = state.pages[left];
+              const rightPage = state.pages[right];
+              const spreadBgSrc =
+                leftPage?.background?.scope === "spread" &&
+                rightPage?.background?.scope === "spread" &&
+                leftPage.background.src === rightPage.background.src
+                  ? leftPage.background.src
+                  : null;
+              if (spreadBgSrc) {
+                const img = loadImage(spreadBgSrc);
+                if (img.complete) drawImageCover(ctx, img, 0, 0, spreadW, spreadH);
+              }
+
+              const leftCanvas = renderToExportCanvas(left, pageW, pageH, "page", "left");
+              const rightCanvas = renderToExportCanvas(right, pageW, pageH, "page", "right");
+              ctx.drawImage(leftCanvas, 0, 0);
+              ctx.drawImage(rightCanvas, pageW, 0);
+
+              await downloadCanvasPng(c, `comic-spread-${left + 1}-${right + 1}.png`);
+              await new Promise((r) => setTimeout(r, 40));
+            }
+            toast("Exported", 1200);
+            return;
+          }
+
+          // page export
+          for (const cb of checks) {
+            const pageIndex = Number(cb.dataset.page);
+            if (!Number.isFinite(pageIndex) || pageIndex < 0 || pageIndex >= state.pages.length) continue;
+            const side = pageIndex % 2 === 0 ? "left" : "right";
+            const c = renderToExportCanvas(pageIndex, pageW, pageH, "page", side);
+            await downloadCanvasPng(c, `comic-page-${pageIndex + 1}.png`);
+            await new Promise((r) => setTimeout(r, 40));
+          }
+          toast("Exported", 1200);
+        }
+
+        // ---------- UI wiring ----------
+        function syncCanvasBuffer(canvas) {
+          const ctx = canvas.getContext("2d");
+          const rect = canvas.getBoundingClientRect();
+          const dpr = window.devicePixelRatio || 1;
+          canvas._cssSize = { w: rect.width, h: rect.height };
+          canvas.width = Math.max(1, Math.round(rect.width * dpr));
+          canvas.height = Math.max(1, Math.round(rect.height * dpr));
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        function installCanvasResize(canvas) {
+          const ro = new ResizeObserver(() => {
+            syncCanvasBuffer(canvas);
+            render();
+          });
+          ro.observe(canvas);
+        }
+
+        function syncAllCanvases() {
+          for (const c of [el.canvasLeft, el.canvasRight, el.flipFront, el.flipBack]) syncCanvasBuffer(c);
+        }
+
+	        function addPage() {
+	          state.pages.push(newPage(), newPage());
+	          pushHistory();
+	          toast("Added 2 pages", 900);
+	          updatePageFit();
+	          render();
+	        }
+
+        // Keyboard shortcuts
+        function onKeyDown(ev) {
+          // Esc closes palettes/modals
+          if (ev.key === "Escape") {
+            if (el.clipboardPalette.classList.contains("show")) {
+              el.clipboardPalette.classList.remove("show");
+              ev.preventDefault();
+              return;
+            }
+            if (el.exportOverlay.classList.contains("show")) {
+              closeExportDialog();
+              ev.preventDefault();
+              return;
+            }
+            if (el.modalOverlay.classList.contains("show")) {
+              closeTextboxEditor(false);
+              ev.preventDefault();
+              return;
+            }
+            setTool("edit");
+            ev.preventDefault();
+            return;
+          }
+
+          // If modal open, allow typing
+          if (el.modalOverlay.classList.contains("show")) return;
+
+          const isMac = navigator.platform.toLowerCase().includes("mac");
+          const mod = isMac ? ev.metaKey : ev.ctrlKey;
+
+          if (mod && ev.key.toLowerCase() === "z") {
+            if (ev.shiftKey) redo();
+            else undo();
+            ev.preventDefault();
+            return;
+          }
+          if (mod && ev.key.toLowerCase() === "y") {
+            redo();
+            ev.preventDefault();
+            return;
+          }
+
+          if (mod && ev.shiftKey && ev.key.toLowerCase() === "v") {
+            openClipboardPalette();
+            ev.preventDefault();
+            return;
+          }
+
+          if (mod && ev.key.toLowerCase() === "c") {
+            duplicateSelectionToClipboard(false);
+            ev.preventDefault();
+            return;
+          }
+          if (mod && ev.key.toLowerCase() === "x") {
+            duplicateSelectionToClipboard(true);
+            ev.preventDefault();
+            return;
+          }
+          if (mod && ev.key.toLowerCase() === "v") {
+            const sp = spreadForActive();
+            const target = sp.activeSide === "left" ? sp.left : sp.right;
+            if (target != null) pasteClipboardIntoPage(target);
+            ev.preventDefault();
+            return;
+          }
+          if (mod && ev.key.toLowerCase() === "g") {
+            combineSelectedTextboxes();
+            ev.preventDefault();
+            return;
+          }
+
+          if (ev.key === "Delete" || ev.key === "Backspace") {
+            if (state.selection) {
+              deleteSelection();
+              ev.preventDefault();
+            }
+            return;
+          }
+
+          // tool hotkeys
+          if (ev.key.toLowerCase() === "v") return setTool("edit");
+          if (ev.key.toLowerCase() === "l") return setTool("divider");
+          if (ev.key.toLowerCase() === "t") return setTool("textbox");
+
+	          // page navigation
+	          if (ev.key === "ArrowRight") {
+	            if (canGoNext()) {
+	              if (!autoFlipForward()) setActivePage(nextSpreadStart());
+	            }
+	          } else if (ev.key === "ArrowLeft") {
+	            if (canGoPrev()) {
+	              if (!autoFlipBackward()) setActivePage(prevSpreadStart());
+	            }
+	          }
+	        }
+
+        // ---------- Event listeners ----------
+        installCanvasResize(el.canvasLeft);
+        installCanvasResize(el.canvasRight);
+        installCanvasResize(el.flipFront);
+        installCanvasResize(el.flipBack);
+
+        el.toolDivider.addEventListener("click", () => setTool("divider"));
+        el.toolTextbox.addEventListener("click", () => setTool("textbox"));
+
+        // ---------- Custom dropdowns ----------
+        function setDropdownOpen(dd, trigger, open) {
+          dd.classList.toggle("open", open);
+          trigger.setAttribute("aria-expanded", open ? "true" : "false");
+        }
+
+	        function closeAllDropdowns() {
+	          setDropdownOpen(el.dividerColorDd, el.dividerColorTrigger, false);
+	          setDropdownOpen(el.exportScopeDd, el.exportScopeTrigger, false);
+	          setDropdownOpen(el.tbShapeDd, el.tbShapeTrigger, false);
+	          setDropdownOpen(el.tbBorderColorDd, el.tbBorderColorTrigger, false);
+	          setDropdownOpen(el.tbTailDd, el.tbTailTrigger, false);
+            setDropdownOpen(el.tbTailBendDd, el.tbTailBendTrigger, false);
+	          setDropdownOpen(el.woodDd, el.woodTrigger, false);
+	        }
+
+        function wireDropdown(dd, trigger, menu, onPick) {
+          trigger.addEventListener("click", (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            const isOpen = dd.classList.contains("open");
+            closeAllDropdowns();
+            setDropdownOpen(dd, trigger, !isOpen);
+          });
+          menu.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+          menu.addEventListener("click", (ev) => {
+            const item = ev.target.closest?.(".ddItem[data-value]");
+            if (!item) return;
+            ev.preventDefault();
+            const value = item.getAttribute("data-value");
+            closeAllDropdowns();
+            if (value != null) onPick(value);
+          });
+        }
+
+        wireDropdown(el.dividerColorDd, el.dividerColorTrigger, el.dividerColorMenu, (value) => {
+          setDividerColor(value, { applyToSelection: true, renderNow: true });
+        });
+        wireDropdown(el.exportScopeDd, el.exportScopeTrigger, el.exportScopeMenu, (value) => {
+          syncExportScopeUi(value);
+        });
+        wireDropdown(el.tbShapeDd, el.tbShapeTrigger, el.tbShapeMenu, (value) => {
+          syncTbShapeUi(value);
+        });
+	        wireDropdown(el.tbBorderColorDd, el.tbBorderColorTrigger, el.tbBorderColorMenu, (value) => {
+	          setTbBorderColor(value);
+	        });
+	        wireDropdown(el.tbTailDd, el.tbTailTrigger, el.tbTailMenu, (value) => {
+	          syncTbTailUi(value);
+	        });
+          wireDropdown(el.tbTailBendDd, el.tbTailBendTrigger, el.tbTailBendMenu, (value) => {
+            syncTbTailBendUi(value);
+          });
+	        wireDropdown(el.woodDd, el.woodTrigger, el.woodMenu, (value) => {
+	          applyWoodPreset(value);
+	        });
+
+        document.addEventListener("pointerdown", (ev) => {
+          const t = ev.target;
+          // click-out closes the text history palette
+          if (el.clipboardPalette.classList.contains("show") && t && !el.clipboardPalette.contains(t)) {
+            el.clipboardPalette.classList.remove("show");
+          }
+
+	          if (
+	            t &&
+	            (el.clipboardPalette.contains(t) ||
+	              el.dividerColorDd.contains(t) ||
+	              el.exportScopeDd.contains(t) ||
+	              el.tbShapeDd.contains(t) ||
+	              el.tbBorderColorDd.contains(t) ||
+	              el.tbTailDd.contains(t) ||
+                el.tbTailBendDd.contains(t) ||
+	              el.woodDd.contains(t))
+	          )
+	            return;
+          closeAllDropdowns();
+
+          // Click off the book deselects (but don't clear when using toolbar/nav/modals).
+          if (
+            state.selection &&
+            t &&
+            !el.book.contains(t) &&
+            !el.toolbar.contains(t) &&
+            !el.pageNav.contains(t) &&
+            !el.modalOverlay.contains(t) &&
+            !el.exportOverlay.contains(t)
+          ) {
+            setSelection(null);
+          }
+        });
+
+        el.lineWidth.addEventListener("input", () => {
+          state.lineWidthIn = Number(el.lineWidth.value);
+          el.lineWidthN.value = String(Math.round(state.lineWidthIn * 200) / 10); // numerator ( /20 ) with 0.1 precision
+          // Keep all dividers the same width
+          for (const p of state.pages) {
+            for (const it of p.elements) {
+              if (it.type === "divider") it.widthIn = state.lineWidthIn;
+            }
+          }
+          render();
+        });
+
+        el.lineWidthN.addEventListener("input", () => {
+          const num = clamp(Number(el.lineWidthN.value || 0), 0.2, 8);
+          const inVal = clamp(num / 20, Number(el.lineWidth.min), Number(el.lineWidth.max));
+          state.lineWidthIn = inVal;
+          el.lineWidth.value = String(inVal);
+          // Keep all dividers the same width
+          for (const p of state.pages) {
+            for (const it of p.elements) {
+              if (it.type === "divider") it.widthIn = state.lineWidthIn;
+            }
+          }
+          render();
+        });
+
+        el.lineWidth.addEventListener("change", () => pushHistory());
+        el.lineWidthN.addEventListener("change", () => pushHistory());
+
+        el.zoom.addEventListener("input", () => {
+          state.zoom = Number(el.zoom.value);
+          document.documentElement.style.setProperty("--zoom", String(state.zoom));
+          // transforms don't trigger ResizeObserver; resync buffers so hit-testing + rendering stay aligned
+          syncAllCanvases();
+          render();
+        });
+
+	        el.prevPage.addEventListener("click", () => {
+	          if (!canGoPrev()) return;
+	          if (autoFlipBackward()) return;
+	          setActivePage(prevSpreadStart());
+	        });
+	        el.nextPage.addEventListener("click", () => {
+	          if (!canGoNext()) return;
+	          if (autoFlipForward()) return;
+	          setActivePage(nextSpreadStart());
+	        });
+        el.addPage.addEventListener("click", addPage);
+
+        el.importImage.addEventListener("click", () => el.fileImage.click());
+        el.fileImage.addEventListener("change", (ev) => {
+          const file = ev.target.files?.[0];
+          ev.target.value = "";
+          importImageFile(file).catch(() => toast("Failed to import image", 1500));
+        });
+
+        el.exportPng.addEventListener("click", () => openExportDialog());
+
+        el.exportCancel.addEventListener("click", () => closeExportDialog());
+        el.exportOverlay.addEventListener("click", (ev) => {
+          if (ev.target === el.exportOverlay) closeExportDialog();
+        });
+        el.exportAll.addEventListener("click", () => {
+          for (const cb of el.exportList.querySelectorAll("input[type=checkbox]")) cb.checked = true;
+        });
+        el.exportNone.addEventListener("click", () => {
+          for (const cb of el.exportList.querySelectorAll("input[type=checkbox]")) cb.checked = false;
+        });
+        el.exportDo.addEventListener("click", () => {
+          closeExportDialog();
+          exportSelectedFromDialog().catch(() => toast("Export failed", 1500));
+        });
+
+        el.tbOk.addEventListener("click", () => closeTextboxEditor(true));
+        el.tbDelete.addEventListener("click", () => {
+          // Delete the selected textbox (if any) and close without applying draft.
+          const sel = normalizeSelection(state.selection);
+          if (sel && sel.ids.length === 1) deleteSelection();
+          closeTextboxEditor(false);
+        });
+        el.modalOverlay.addEventListener("click", (ev) => {
+          if (ev.target === el.modalOverlay) closeTextboxEditor(false);
+        });
+
+        el.tbText.addEventListener("input", () => {
+          if (!state.tbDraft) return;
+          state.tbDraft.text = el.tbText.value;
+          updateTextboxPreview();
+        });
+        el.tbFontPt.addEventListener("input", () => {
+          if (!state.tbDraft) return;
+          state.tbDraft.fontPt = clamp(Number(el.tbFontPt.value || 18), 6, 96);
+          updateTextboxPreview();
+        });
+        el.tbBorderN.addEventListener("input", () => {
+          if (!state.tbDraft) return;
+          const num = clamp(Number(el.tbBorderN.value || 0), 0, 8);
+          state.tbDraft.borderIn = clamp(num / 20, 0, 0.4);
+          updateTextboxPreview();
+        });
+        el.tbRotate.addEventListener("input", () => {
+          if (!state.tbDraft) return;
+          state.tbDraft.rotateDeg = clamp(Number(el.tbRotate.value || 0), -180, 180);
+          updateTextboxPreview();
+        });
+        el.tbTextRotate.addEventListener("input", () => {
+          if (!state.tbDraft) return;
+          state.tbDraft.textRotateDeg = clamp(Number(el.tbTextRotate.value || 0), -180, 180);
+          updateTextboxPreview();
+        });
+
+        el.clipClose.addEventListener("click", () => el.clipboardPalette.classList.remove("show"));
+
+        for (const c of [el.canvasLeft, el.canvasRight]) {
+          c.addEventListener("pointerdown", onPointerDownCanvas);
+          c.addEventListener("pointermove", onPointerMoveCanvas);
+          c.addEventListener("pointerup", onPointerUpCanvas);
+          c.addEventListener("pointercancel", onPointerUpCanvas);
+          c.addEventListener("dblclick", onDblClickCanvas);
+        }
+
+        for (const m of [el.marginLeft, el.marginRight]) {
+          m.addEventListener("pointerdown", onPointerDownMargin);
+        }
+
+        document.addEventListener("pointermove", (ev) => {
+          state.lastPointer = { x: ev.clientX, y: ev.clientY };
+          if (state.drag?.type === "flipForward") updateFlipForward(ev);
+          else if (state.drag?.type === "flipBackward") updateFlipBackward(ev);
+        });
+        document.addEventListener("pointerup", () => {
+          if (state.drag?.type === "flipForward") finishFlipForward();
+          else if (state.drag?.type === "flipBackward") finishFlipBackward();
+        });
+        document.addEventListener("keydown", onKeyDown);
+        window.addEventListener("resize", () => {
+          updatePageFit();
+          render();
+        });
+
+	        // ---------- boot ----------
+	        applyWoodPreset(
+	          (() => {
+	            try {
+	              return localStorage.getItem("comicWoodPreset") || "walnut";
+	            } catch {
+	              return "walnut";
+	            }
+	          })(),
+	          { save: false }
+	        );
+	        state.lastPointer = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+	        if (!loadFromStorage()) {
+	          state.pages = [newPage()]; // cover only
+	          state.activePage = 0;
+	          state.activeSide = "right";
+	          state.selection = null;
+	        }
+	        pushHistory();
+	        updatePageFit();
+	        render();
+      })();
+    </script>
+  </body>
+</html>
