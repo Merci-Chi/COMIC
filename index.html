@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
     <title>Gpa's Comic — Comic Page Builder</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -43,6 +46,24 @@
         color: rgb(255 255 255 / 0.92);
         background: #0f0c0a;
         overflow: hidden;
+        /* Mobile: keep the canvas "app-like" (no browser zoom/pan gestures) */
+        touch-action: pan-x pan-y;
+        -webkit-touch-callout: none;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+
+      input,
+      textarea {
+        -webkit-user-select: text;
+        user-select: text;
+      }
+
+      canvas,
+      .pageMargin,
+      .pageClip,
+      .book {
+        touch-action: none;
       }
 
       /* Subtle wood texture (pure CSS + SVG noise) */
@@ -206,9 +227,11 @@
         height: 18px;
       }
 
-      button:hover {
-        border-color: rgb(255 255 255 / 0.22);
-        background: rgb(255 255 255 / 0.09);
+      @media (hover: hover) and (pointer: fine) {
+        button:hover {
+          border-color: rgb(255 255 255 / 0.22);
+          background: rgb(255 255 255 / 0.09);
+        }
       }
 
       button:active {
@@ -283,6 +306,7 @@
         cursor: pointer;
         transition: transform 0.06s ease, background 0.15s ease, border-color 0.15s ease;
         user-select: none;
+        touch-action: manipulation;
       }
 
       .pageNav .btn:disabled {
@@ -323,6 +347,45 @@
         user-select: none;
         backdrop-filter: blur(8px);
         color: rgb(255 255 255 / 0.92);
+      }
+
+      /* Mobile side actions (copy/paste/delete/back) */
+      .mobileActions {
+        position: absolute;
+        top: 50%;
+        right: max(10px, env(safe-area-inset-right, 0px));
+        transform: translateY(-50%);
+        display: none;
+        flex-direction: column;
+        gap: 10px;
+        z-index: 25;
+        pointer-events: none;
+      }
+
+      .mobileActions button {
+        pointer-events: auto;
+        width: 52px;
+        height: 52px;
+        border-radius: 16px;
+        border: 1px solid rgb(255 255 255 / 0.14);
+        background: rgb(0 0 0 / 0.35);
+        backdrop-filter: blur(8px);
+        display: grid;
+        place-items: center;
+        padding: 0;
+        user-select: none;
+        touch-action: manipulation;
+      }
+
+      .mobileActions button svg {
+        width: 22px;
+        height: 22px;
+      }
+
+      @media (max-width: 760px), (pointer: coarse) {
+        .mobileActions {
+          display: flex;
+        }
       }
 
       .book {
@@ -783,7 +846,11 @@
         background: rgb(18 15 13 / 0.98);
         border: 1px solid rgb(255 255 255 / 0.14);
         border-radius: 14px;
-        overflow: hidden;
+        max-height: min(360px, 55vh);
+        overflow: auto;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
+        touch-action: pan-y;
         box-shadow: 0 18px 60px rgb(0 0 0 / 0.55);
         display: none;
         z-index: 80;
@@ -1082,6 +1149,20 @@
         </div>
 
         <div class="toolgroup right" data-when="always" role="group" aria-label="Pages">
+          <button id="returnToggle" class="iconBtn" aria-pressed="false" title="Toggle Return key behavior in editors">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M9 7h9v6a4 4 0 0 1-4 4H7"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                opacity=".85"
+              />
+              <path d="M9.2 9.6 6.5 7l2.7-2.6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span class="btnLabel" id="returnToggleLabel">Return: Edit</span>
+          </button>
           <button id="addPage" class="iconOnly primary" title="Add page (+)">
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
@@ -1095,6 +1176,32 @@
           <button class="btn left" id="prevPage" title="Previous page (←)" aria-label="Previous page">◀</button>
           <div class="indicator" id="pageIndicator">1/1</div>
           <button class="btn right" id="nextPage" title="Next page (→)" aria-label="Next page">▶</button>
+        </div>
+        <div class="mobileActions" id="mobileActions" aria-label="Mobile actions">
+          <button id="mobileBack" title="Back" aria-label="Back">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M14.5 6.5 9 12l5.5 5.5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+          <button id="mobileCopy" title="Copy" aria-label="Copy">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M8 8.5h9.5V18a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V10.5a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="2.2" />
+              <path d="M9.5 6h8a2 2 0 0 1 2 2v8" stroke="currentColor" stroke-width="2.2" opacity=".7" />
+            </svg>
+          </button>
+          <button id="mobilePaste" title="Paste" aria-label="Paste">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M8 7h10a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="2.2" />
+              <path d="M9 4.8h6M10.2 4.8v-1h3.6v1" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+            </svg>
+          </button>
+          <button id="mobileDelete" title="Delete" aria-label="Delete">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M7 7h10" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+              <path d="M9 7V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" opacity=".85" />
+              <path d="M8 7.5h8l-.7 13a2 2 0 0 1-2 1.9h-1.6a2 2 0 0 1-2-1.9L8 7.5Z" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" />
+            </svg>
+          </button>
         </div>
         <div class="book" id="book">
           <div class="spread singleMode" id="spread">
@@ -1468,6 +1575,11 @@
           pageNoLeft: document.getElementById("pageNoLeft"),
           pageNoRight: document.getElementById("pageNoRight"),
           pageIndicator: document.getElementById("pageIndicator"),
+          mobileActions: document.getElementById("mobileActions"),
+          mobileBack: document.getElementById("mobileBack"),
+          mobileCopy: document.getElementById("mobileCopy"),
+          mobilePaste: document.getElementById("mobilePaste"),
+          mobileDelete: document.getElementById("mobileDelete"),
 
           toolDivider: document.getElementById("toolDivider"),
           toolFrame: document.getElementById("toolFrame"),
@@ -1475,6 +1587,8 @@
           toolTextbox: document.getElementById("toolTextbox"),
           settle: document.getElementById("settle"),
           clearPage: document.getElementById("clearPage"),
+          returnToggle: document.getElementById("returnToggle"),
+          returnToggleLabel: document.getElementById("returnToggleLabel"),
 
           woodDd: document.getElementById("woodDd"),
           woodTrigger: document.getElementById("woodTrigger"),
@@ -1631,6 +1745,9 @@
 	        const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 	        const DIVIDER_EXTENT = 0.6; // allow endpoints slightly off-page for edge-to-edge dividers
 	        const clampDividerNorm = (v) => clamp(v, -DIVIDER_EXTENT, 1 + DIVIDER_EXTENT);
+          const TAP_SLOP_PX = 8;
+          let clickAway = null; // { pointerId, x, y, moved, doToolReset }
+          let lastTouchTap = null; // { t, x, y, canvas, pageIndex }
 	        const dist2 = (a, b) => {
 	          const dx = a.x - b.x;
 	          const dy = a.y - b.y;
@@ -1659,6 +1776,7 @@
 				        const state = {
 				          tool: "select", // select | frame | divider | box | textbox
 			          zoom: 1,
+                enterToCommit: false, // Return key commits editor dialogs when true
 			          lineWidthIn: Number(el.lineWidth.value),
 			          frameWidthIn: Number(el.frameWidth?.value ?? el.lineWidth.value),
 			          dividerColor: "#000000",
@@ -1804,6 +1922,7 @@
 		            pages: deepClone(state.pages),
 		            activePage: state.activePage,
 		            activeSide: state.activeSide,
+                enterToCommit: Boolean(state.enterToCommit),
 		            lineWidthIn: state.lineWidthIn,
                 dividerOpacity: state.dividerOpacity,
 		            frameWidthIn: state.frameWidthIn,
@@ -1912,6 +2031,7 @@
 			                ? snap.tool
 			                : "select";
 		            state.zoom = clamp(Number(snap.zoom ?? 1), 0.4, 2.0);
+                state.enterToCommit = Boolean(snap.enterToCommit ?? state.enterToCommit);
 		            state.textHistory = Array.isArray(snap.textHistory) ? snap.textHistory.slice(0, 18) : [];
 		            state.selection = null;
 
@@ -2227,6 +2347,15 @@
 		          el.toolBox.setAttribute("aria-pressed", String(state.tool === "box"));
 		          el.toolTextbox.setAttribute("aria-pressed", String(state.tool === "textbox"));
 
+              // Frame tool default: 10/20" (requested)
+              if (state.tool === "frame") {
+                const inVal = clamp(10 / 20, Number(el.frameWidth.min), Number(el.frameWidth.max));
+                if (state.frameWidthIn !== inVal) {
+                  state.frameWidthIn = inVal;
+                  syncFrameWidthUi(state.frameWidthIn);
+                }
+              }
+
               // Tool buttons are for adding only; selection/moving happens only in Select-mode.
               if (state.tool !== "select") setSelection(null);
 
@@ -2305,6 +2434,13 @@
           state.frameOpacity = v;
           if (el.frameOpacity) el.frameOpacity.value = String(v);
           if (el.frameOpacityN) el.frameOpacityN.value = String(Math.round(v * 100));
+        }
+
+        function syncReturnToggleUi() {
+          if (!el.returnToggle) return;
+          const on = Boolean(state.enterToCommit);
+          el.returnToggle.setAttribute("aria-pressed", on ? "true" : "false");
+          if (el.returnToggleLabel) el.returnToggleLabel.textContent = on ? "Return: Done" : "Return: Edit";
         }
 
         function labelForShapeFill(value) {
@@ -6638,6 +6774,30 @@
 	            const hitIds = groupIds.length > 0 ? groupIds : [hit.id];
 	            const isSelected = existingSel ? hitIds.every((id) => existingSel.ids.includes(id)) : false;
 
+              // Mobile: double-tap to edit (shapes/textboxes). This avoids relying on native dblclick.
+              if (
+                ev.pointerType === "touch" &&
+                !ev.shiftKey &&
+                (hit.type === "textbox" || hit.type === "shape" || hit.type === "polyshape")
+              ) {
+                const now = Date.now();
+                const prev = lastTouchTap;
+                const dx = ev.clientX - (prev?.x ?? ev.clientX);
+                const dy = ev.clientY - (prev?.y ?? ev.clientY);
+                const close = dx * dx + dy * dy <= 22 * 22;
+                const same = prev && now - prev.t <= 380 && prev.id === hit.id && prev.pageIndex === pageIndex && close;
+                lastTouchTap = { t: now, x: ev.clientX, y: ev.clientY, id: hit.id, pageIndex };
+                if (same) {
+                  lastTouchTap = null;
+                  if (hitIds.length > 1) setSelection({ pageIndex, ids: hitIds, primaryId: hit.id });
+                  else setSelection({ pageIndex, id: hit.id });
+                  if (hit.type === "textbox") openTextboxEditor(hit);
+                  else openShapeEditor(hit);
+                  ev.preventDefault();
+                  return;
+                }
+              }
+
 	            // Shift-click toggles selection without starting a drag.
 	            if (ev.shiftKey) {
 	              const ids = existingSel ? [...existingSel.ids] : [];
@@ -6707,9 +6867,20 @@
           }
           
           if (state.tool === "select") {
-            // Select-mode: click empty space clears selection.
-            setSelection(null);
-            render();
+            // Select-mode: only clear selection on a true tap (not a drag).
+            state.interaction = {
+              mode: "blankTap",
+              pageIndex,
+              side,
+              pointerId: ev.pointerId,
+              startClient: { x: ev.clientX, y: ev.clientY },
+              moved: false,
+            };
+            try {
+              canvas.setPointerCapture(ev.pointerId);
+            } catch {
+              // ignore
+            }
             ev.preventDefault();
             return;
           }
@@ -6798,6 +6969,14 @@
           const side = pageSideFromCanvas(canvas);
           if (side !== state.interaction.side) return;
           const pPx = toCanvasPoint(canvas, ev);
+
+          if (state.interaction.mode === "blankTap") {
+            const ia = state.interaction;
+            const dx = ev.clientX - (ia.startClient?.x ?? ev.clientX);
+            const dy = ev.clientY - (ia.startClient?.y ?? ev.clientY);
+            if (dx * dx + dy * dy > 8 * 8) ia.moved = true;
+            return;
+          }
 
 	          if (state.interaction.mode === "drawDivider") {
 	            const raw = axisSnapDividerPx(state.interaction.a0Px, pPx);
@@ -7310,6 +7489,16 @@
           const canvas = ev.currentTarget;
           const side = pageSideFromCanvas(canvas);
           if (side !== state.interaction.side) return;
+
+          if (state.interaction.mode === "blankTap") {
+            const moved = Boolean(state.interaction.moved);
+            state.interaction = null;
+            if (!moved) {
+              setSelection(null);
+              render();
+            }
+            return;
+          }
 
 	          if (state.interaction.mode === "drawDivider") {
 	            const { pageIndex, a0Px, currentPx } = state.interaction;
@@ -8153,9 +8342,23 @@
           const isMac = navigator.platform.toLowerCase().includes("mac");
           const mod = isMac ? ev.metaKey : ev.ctrlKey;
 
+          // Shape editor: optional "Return = Done"
+          if (el.shapeOverlay.classList.contains("show")) {
+            if (state.enterToCommit && ev.key === "Enter" && !ev.shiftKey && !mod) {
+              closeShapeEditor(true);
+              ev.preventDefault();
+            }
+            return;
+          }
+
           // Textbox editor hotkeys (while typing)
           if (el.modalOverlay.classList.contains("show")) {
             if (!state.tbDraft) return;
+            if (state.enterToCommit && ev.key === "Enter" && !ev.shiftKey && !mod) {
+              closeTextboxEditor(true);
+              ev.preventDefault();
+              return;
+            }
             if (mod && ev.shiftKey && (ev.key === "." || ev.key === ">" || ev.key === "," || ev.key === "<")) {
               const up = ev.key === "." || ev.key === ">";
               state.tbDraft.fontPt = clamp(Number(state.tbDraft.fontPt || 18) + (up ? 1 : -1), 6, 96);
@@ -8189,7 +8392,6 @@
           }
 
           // Other overlays are modal too; ignore hotkeys while they are open (Esc is handled above).
-          if (el.shapeOverlay.classList.contains("show")) return;
           if (el.importOverlay.classList.contains("show")) return;
           if (el.exportOverlay.classList.contains("show")) return;
           if (el.settleOverlay.classList.contains("show")) return;
@@ -8371,6 +8573,11 @@
 	        el.toolTextbox.addEventListener("click", () => setTool(state.tool === "textbox" ? "select" : "textbox"));
 	        el.settle.addEventListener("click", () => openSettleDialog());
           el.clearPage.addEventListener("click", () => openClearDialog());
+          el.returnToggle?.addEventListener?.("click", () => {
+            state.enterToCommit = !state.enterToCommit;
+            syncReturnToggleUi();
+            scheduleSave();
+          });
           el.shapeSetToggle?.addEventListener?.("click", () => {
             syncShapeSetUi(state.shapeSet === "special" ? "classic" : "special");
           });
@@ -8493,23 +8700,23 @@
 	            return;
           closeAllDropdowns();
 
-	          // Click off the book deselects and returns to select-mode (but don't clear when using toolbar/nav/modals).
-		          if (
-		            t &&
-		            !el.book.contains(t) &&
-		            !el.toolbar.contains(t) &&
-		            !el.pageNav.contains(t) &&
-		            !el.modalOverlay.contains(t) &&
-                !el.shapeOverlay.contains(t) &&
-		            !el.exportOverlay.contains(t) &&
-		            !el.settleOverlay.contains(t) &&
-		            !el.clearOverlay.contains(t) &&
-                !el.importOverlay.contains(t)
-		          ) {
-		            if (state.selection) setSelection(null);
-		            if (state.tool !== "select") setTool("select");
-		          }
-		        });
+            // Click off the book deselects on a true tap (not a drag).
+            clickAway = null;
+            if (
+              t &&
+              !el.book.contains(t) &&
+              !el.toolbar.contains(t) &&
+              !el.pageNav.contains(t) &&
+              !el.modalOverlay.contains(t) &&
+              !el.shapeOverlay.contains(t) &&
+              !el.exportOverlay.contains(t) &&
+              !el.settleOverlay.contains(t) &&
+              !el.clearOverlay.contains(t) &&
+              !el.importOverlay.contains(t)
+            ) {
+              clickAway = { pointerId: ev.pointerId, x: ev.clientX, y: ev.clientY, moved: false, doToolReset: true };
+            }
+          });
 
         el.lineWidth.addEventListener("input", () => {
           state.lineWidthIn = Number(el.lineWidth.value);
@@ -8951,6 +9158,36 @@
         });
 
         el.clipClose.addEventListener("click", () => el.clipboardPalette.classList.remove("show"));
+        el.mobileBack?.addEventListener?.("click", () => {
+          closeAllDropdowns();
+          if (el.clipboardPalette.classList.contains("show")) el.clipboardPalette.classList.remove("show");
+          if (el.importOverlay.classList.contains("show")) return closeImportDialog();
+          if (el.exportOverlay.classList.contains("show")) return closeExportDialog();
+          if (el.settleOverlay.classList.contains("show")) return closeSettleDialog();
+          if (el.clearOverlay.classList.contains("show")) return closeClearDialog();
+          if (el.shapeOverlay.classList.contains("show")) return closeShapeEditor(false);
+          if (el.modalOverlay.classList.contains("show")) return closeTextboxEditor(false);
+          if (state.selection) setSelection(null);
+          if (state.tool !== "select") setTool("select");
+        });
+        el.mobileCopy?.addEventListener?.("click", () => {
+          if (!state.selection) return toast("Nothing selected", 900);
+          duplicateSelectionToClipboard(false);
+        });
+        el.mobilePaste?.addEventListener?.("click", () => {
+          if (state.tool !== "select" && !clipboardAllowedInTool(state.tool)) return toast("Switch to Select to paste", 1100);
+          const sp = spreadForActive();
+          const target = sp.activeSide === "left" ? sp.left : sp.right;
+          if (target != null) pasteClipboardIntoPage(target);
+        });
+        el.mobileDelete?.addEventListener?.("click", () => {
+          if (state.tool === "frame") {
+            const pageIndex = activePageIndexForEdits();
+            if (pageIndex != null && deleteFrameForPage(pageIndex)) return;
+          }
+          if (state.selection) return deleteSelection();
+          toast("Nothing to delete", 900);
+        });
 
         for (const c of [el.canvasLeft, el.canvasRight]) {
           c.addEventListener("pointerdown", onPointerDownCanvas);
@@ -8958,6 +9195,7 @@
           c.addEventListener("pointerup", onPointerUpCanvas);
           c.addEventListener("pointercancel", onPointerUpCanvas);
           c.addEventListener("dblclick", onDblClickCanvas);
+          c.addEventListener("selectstart", (ev) => ev.preventDefault());
         }
 
         for (const m of [el.marginLeft, el.marginRight]) {
@@ -8966,7 +9204,30 @@
 
         document.addEventListener("pointermove", (ev) => {
           state.lastPointer = { x: ev.clientX, y: ev.clientY };
+          if (clickAway && ev.pointerId === clickAway.pointerId && !clickAway.moved) {
+            const dx = ev.clientX - clickAway.x;
+            const dy = ev.clientY - clickAway.y;
+            if (dx * dx + dy * dy > TAP_SLOP_PX * TAP_SLOP_PX) clickAway.moved = true;
+          }
         });
+        const finishClickAway = (ev) => {
+          if (!clickAway || ev.pointerId !== clickAway.pointerId) return;
+          const doIt = !clickAway.moved;
+          clickAway = null;
+          if (!doIt) return;
+          if (state.selection) setSelection(null);
+          if (state.tool !== "select") setTool("select");
+        };
+        document.addEventListener("pointerup", finishClickAway);
+        document.addEventListener("pointercancel", () => (clickAway = null));
+        // Prevent Safari double-tap zoom so double-tap can be used for editing on mobile.
+        document.addEventListener(
+          "dblclick",
+          (ev) => {
+            ev.preventDefault();
+          },
+          { passive: false }
+        );
         document.addEventListener("keydown", onKeyDown);
 	        window.addEventListener("resize", () => {
 	          updatePageFit();
@@ -9003,8 +9264,9 @@
 		          state.activeSide = "right";
 		          state.selection = null;
 		        }
-            loadExportDirHandleFromIdb().catch(() => {});
+		        loadExportDirHandleFromIdb().catch(() => {});
 		        setTool(state.tool);
+            syncReturnToggleUi();
             syncDividerOpacityUi(state.dividerOpacity);
             syncFrameColorUi(state.frameColor);
             syncFrameOpacityUi(state.frameOpacity);
