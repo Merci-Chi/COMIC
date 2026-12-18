@@ -152,6 +152,11 @@ Deno.serve(async (req: Request) => {
       if (!Number.isSafeInteger(revision) || revision < 0 || !snapshot || !Array.isArray(snapshot.characters) || !Array.isArray(snapshot.comics)) {
         return json({ error: "Invalid vault state." }, 400);
       }
+      // Old clients merged all comics into one on load. Once the new chapter
+      // format has been saved, never accept a snapshot from those clients.
+      if (snapshot.chapterSchema !== 1 && (await getState()).snapshot.chapterSchema === 1) {
+        return json({ error: "Refresh the vault before editing." }, 409);
+      }
       referenced(snapshot);
       const { data, error } = await supabase.from(table).update({ snapshot, revision: revision + 1, updated_at: new Date().toISOString() }).eq("id", true).eq("revision", revision).select("revision");
       if (error) throw error;

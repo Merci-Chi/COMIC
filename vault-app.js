@@ -278,7 +278,7 @@ async function saveCloudState(nextCharacters=characters,nextComics=comics){
  if(cloudConflict){setCloudStatus('conflict','Not saved');return false}
  clearTimeout(cloudRetryTimer);setCloudStatus('saving');
  try{
-  const snapshot={characters:await encodeCloud(nextCharacters),comics:await encodeCloud(nextComics)};
+  const snapshot={chapterSchema:1,characters:await encodeCloud(nextCharacters),comics:await encodeCloud(nextComics)};
   if(generation!==accessGeneration||token!==cloudToken)return false;
   const expected=cloudRevision;
   try{
@@ -339,10 +339,9 @@ async function loadCloud({allowMigration=true}={}){
   if((previous?.characters?.length||previous?.comics?.length)&&window.confirm('Move the existing vault from this browser into Supabase? The old copy will be left intact.')){
    characters=(await decodeValue(previous.characters)).map(normalize).sort(gallerySort);comics=(await decodeValue(previous.comics)).map(normalizeProject).sort(gallerySort);
    const journal=legacyJson(NOTE_KEY,{});for(const entry of Object.values(journal)){const p=comics.find(c=>c.id===entry?.projectId);if(p&&PANELS.includes(entry.panel)&&typeof entry.value==='string')p.notes={shared:mergeSharedNotes(p.notes,entry.value)}}
-   await connectOldComics();if(cloudRevision===0)await saveCloudState(characters,comics)
+   if(cloudRevision===0)await saveCloudState(characters,comics)
   }
  }
- if(canEdit())await connectOldComics();
  if(token!==cloudToken||generation!==accessGeneration)throw Error('Session changed');
  if(!cloudDirty)setCloudStatus('saved');applyAccess();render()
 }
@@ -775,7 +774,7 @@ q('editorForm').addEventListener('submit',e=>{
   editor.close();render();feedback(true)
  }).catch(()=>feedback(false)).finally(()=>q('saveEditor').disabled=false)
 });
-function askDelete(path){comicDeleteTarget=null;deletion=[...path];confirm.showModal();q('cancelDelete').focus()}
+function askDelete(path){comicDeleteTarget=null;deletion=[...path];q('confirmMessage').hidden=true;q('confirmMessage').textContent='';confirm.showModal();q('cancelDelete').focus()}
 q('cancelDelete').addEventListener('click',()=>confirm.close());
 q('confirmDelete').addEventListener('click',()=>{
  const path=deletion,comicTarget=comicDeleteTarget;if(!path&&!comicTarget)return;q('confirmDelete').disabled=true;
@@ -856,7 +855,7 @@ function mergeSharedNotes(...sources){
  }
  return parts.join('\n\n')
 }
-function newProject(title='Untitled'){return {id:uid(),title,createdAt:Date.now(),connectedSchema:1,panelOrder:[...PANELS],panels:emptyPanels(),sectionTitles:{},notes:{shared:''}}}
+function newProject(title='Untitled'){return {id:uid(),title,createdAt:Date.now(),connectedSchema:2,panelOrder:[...PANELS],panels:emptyPanels(),sectionTitles:{},notes:{shared:''}}}
 function normalizeProject(p){
  const panels=emptyPanels();
  for(const key of PANELS)if(Array.isArray(p.panels?.[key]))panels[key]=[...p.panels[key]];
@@ -870,40 +869,20 @@ function normalizeProject(p){
   if(typeof p.sectionTitles?.[key]==='string')sectionTitles[key]=p.sectionTitles[key];
   else if(panels[key].length)sectionTitles[key]=String(p.title||PANEL_NAMES[key])
  }
- return {...p,title:String(p.title||'Untitled'),panelOrder:panelOrderFor(p),panels,sectionTitles,notes:{shared:mergeSharedNotes(p.notes)}}
+ return {...p,connectedSchema:2,title:String(p.title||'Untitled'),panelOrder:panelOrderFor(p),panels,sectionTitles,notes:{shared:mergeSharedNotes(p.notes)}}
 }
-function sharedComic(){return comics[0]||null}
+function sharedComic(){return projectById(activeComicId)||comics[0]||null}
 function sectionTaken(p,key){return !!p&&(Object.prototype.hasOwnProperty.call(p.sectionTitles||{},key)||!!p.panels?.[key]?.length)}
 function sectionTitle(p,key){return p?.sectionTitles?.[key]||PANEL_NAMES[key]}
 function assignedSections(p){return p?panelOrderFor(p).filter(key=>sectionTaken(p,key)):[]}
 function sectionPreview(p,key){for(const page of p.panels[key])if(page.preview||page.image)return page.preview||page.image;return null}
-function freeSections(p){return PANELS.filter(key=>!sectionTaken(p,key))}
-async function connectOldComics(){
- if(!comics.length)return;
- if(comics.length===1&&comics[0].connectedSchema===1)return;
- const old=[...comics],base=old.find(p=>p.connectedSchema===1)||old.find(p=>sectionTaken(p,'original'))||old[0];
- const linked={...base,connectedSchema:1,sectionTitles:{},panels:emptyPanels(),notes:{shared:''},legacyComicIds:[...new Set(old.flatMap(p=>[p.id,...(p.legacyComicIds||[])]))]};
- const seen=Object.fromEntries(PANELS.map(key=>[key,new Set()]));
- const ordered=[base,...old.filter(p=>p!==base)];
- for(const project of ordered){
-  for(const key of PANELS){
-   if(sectionTaken(project,key)&&!sectionTaken(linked,key))linked.sectionTitles[key]=sectionTitle(project,key);
-   for(const page of project.panels[key])if(!seen[key].has(page.id)){seen[key].add(page.id);linked.panels[key].push(page)}
-  }
- }
- linked.notes.shared=mergeSharedNotes(...ordered.map(project=>project.notes));
- // Keep blank legacy cards instead of silently discarding a named document.
- for(const project of ordered.filter(p=>!assignedSections(p).length&&p.connectedSchema!==1)){
-  const key=freeSections(linked)[0];
-  if(key)linked.sectionTitles[key]=project.title;
-  else linked.notes.shared=mergeSharedNotes(linked.notes,'Previous document: '+project.title)
- }
- await commitComicCollection([linked])
+function chapterPreview(p){for(const key of panelOrderFor(p)){const preview=sectionPreview(p,key);if(preview)return preview}return null}
+function defaultChapterPanel(p){return sectionTaken(p,'original')?'original':assignedSections(p)[0]||'original'}
+function nextChapterTitle(extra=[]){
+ const used=new Set([...comics.map(p=>p.title),...extra].map(t=>String(t).trim().toLowerCase()));
+ let n=1;while(used.has('chapter '+n))n++;return 'Chapter '+n
 }
-async function putSharedComic(next){
- if(sharedComic())await updateComic(sharedComic().id,()=>next);
- else{await comicStore([next]);comics=[next]}
-}
+function orderedChapters(items){return items.map((p,i)=>({...p,galleryOrder:i}))}
 function setSidebar(open){sidebarOpen=open;document.body.classList.toggle('sidebar-open',open);drawer.hidden=!open;q('sidebarScrim').hidden=!open;renderSidebar()}
 function toggleSidebar(){setSidebar(!sidebarOpen)}
 function renderSidebar(){
@@ -912,17 +891,16 @@ function renderSidebar(){
  const library=makeButton('book','Comic library','drawer-nav',()=>{workspaceMode='comics';activeComicId=null;setSidebar(false);render()});library.append(document.createTextNode('Comic library'));
  vault.classList.toggle('selected',workspaceMode==='vault');library.classList.toggle('selected',workspaceMode!=='vault');drawer.append(vault,library);
  const line=create('div','drawer-divider');drawer.append(line);
- const list=create('div','drawer-projects'),p=sharedComic();list._orderScope={comic:'sections',projectId:p?.id,sidebar:true};
- for(const key of assignedSections(p)){
-  const titleValue=sectionTitle(p,key),row=create('div','drawer-project');row.dataset.cardKey=key;row.dataset.comicTarget='true';row._comicTarget={kind:'section',projectId:p.id,panel:key};
-  const grip=makeButton('grip','Drag to reorder '+PANEL_NAMES[key],'circle small grab-handle');
-  if(key==='original'){grip.disabled=true;grip.setAttribute('aria-label','Original order is locked')}else{wireReorderGrip(grip,row);wireReorderGrip(row,row,{surface:true})}
-  const open=create('button','drawer-project-open');open.type='button';const preview=sectionPreview(p,key);
+ const list=create('div','drawer-projects');list._orderScope={comic:'chapters',sidebar:true};
+ for(const p of comics){
+  const row=create('div','drawer-project');row.dataset.cardKey=p.id;row.dataset.comicTarget='true';row._comicTarget={kind:'chapter',projectId:p.id};
+  const grip=makeButton('grip','Drag to reorder '+p.title,'circle small grab-handle');
+  wireReorderGrip(grip,row);wireReorderGrip(row,row,{surface:true});
+  const open=create('button','drawer-project-open');open.type='button';const preview=chapterPreview(p);
   if(preview){const img=create('img');durableImageSource(img,preview);img.alt='';img.draggable=false;open.append(img)}else{const symbol=create('span','drawer-file');symbol.innerHTML=icon('file');open.append(symbol)}
-  const label=create('div','drawer-section-label'),category=create('div','drawer-section-type'),title=create('div','drawer-section-title');
-  category.textContent=PANEL_NAMES[key];title.textContent=titleValue;label.append(category,title);open.append(label);open.setAttribute('aria-label','Open '+PANEL_NAMES[key]+' — '+titleValue);
-  open.addEventListener('click',()=>{setSidebar(false);openComic(p.id,key)});
-  const actions=create('div','drawer-project-actions');actions.append(makeButton('edit','Rename '+PANEL_NAMES[key],'circle small',()=>showComicEditor({kind:'section',projectId:p.id,panel:key})),makeButton('trash','Delete '+PANEL_NAMES[key],'circle small danger',()=>askComicDelete({kind:'section',projectId:p.id,panel:key})));
+  const label=create('div','drawer-section-label'),title=create('div','drawer-section-type');title.textContent=p.title;label.append(title);open.append(label);open.setAttribute('aria-label','Open '+p.title);
+  open.addEventListener('click',()=>{setSidebar(false);openComic(p.id)});
+  const actions=create('div','drawer-project-actions');actions.append(makeButton('edit','Rename '+p.title,'circle small',()=>showComicEditor({kind:'chapter',projectId:p.id})),makeButton('trash','Delete '+p.title,'circle small danger',()=>askComicDelete({kind:'chapter',projectId:p.id})));
   row.append(grip,open,actions);list.append(row)
  }
  drawer.append(list);
@@ -931,8 +909,8 @@ function renderSidebar(){
 }
 q('sidebarScrim').addEventListener('click',()=>setSidebar(false));
 function goComicLibrary(){workspaceMode='comics';activeComicId=null;comicPageId=null;render();window.scrollTo(0,0)}
-function openComic(id,key){const p=projectById(id)||sharedComic();if(!p)return;workspaceMode='comic';activeComicId=p.id;comicPanel=PANELS.includes(key)?key:assignedSections(p)[0]||'original';comicEditMode=false;comicPageId=null;render();window.scrollTo(0,0)}
-function projectTitle(p){const el=create('div','comic-title');el.textContent=sectionTitle(p,comicPanel);return el}
+function openComic(id,key){const p=projectById(id);if(!p)return;workspaceMode='comic';activeComicId=p.id;comicPanel=PANELS.includes(key)?key:defaultChapterPanel(p);comicEditMode=false;comicPageId=null;render();window.scrollTo(0,0)}
+function projectTitle(p){const el=create(canEdit()?'button':'div','comic-title'+(canEdit()?' chapter-title-button':''));el.textContent=p.title;el.title=p.title;if(canEdit()){el.type='button';el.setAttribute('aria-label','Rename '+p.title);el.addEventListener('click',()=>showComicEditor({kind:'chapter',projectId:p.id}))}return el}
 function pickComic(target){comicPickerTarget=target;comicInput.click()}
 comicInput.addEventListener('change',()=>{const files=Array.from(comicInput.files||[]),target=comicPickerTarget;comicInput.value='';comicPickerTarget=null;if(target)requestComicImport(files,target)});
 function fileTitle(file){return (file.name||'Page').replace(/\.[^.]+$/,'').trim()||'Page'}
@@ -944,10 +922,10 @@ function makeComicCard({record,preview,title,text='',category='',scope,onOpen,on
  const frame=create('div','card-frame'),value=text||title||'';
  const pill=makeButton('copy',preview?'Copy preview':'Copy text','copy-pill');pill.disabled=!preview&&!value;
  if(preview){
-  frame.classList.add('has-preview');const image=create('div','comic-card-image'),img=create('img');durableImageSource(img,preview);img.alt=title;img.draggable=false;image.append(img);frame.append(image);if(category){image.classList.add('open-document-preview');image.addEventListener('click',onOpen)}
-  const summary=makeButton('body','Copy title or text','block-preview comic-preview'+(category?' labeled-document':''),()=>copyText(value));summary.replaceChildren();if(category){const label=create('span','comic-category-label');label.textContent=category;summary.append(label)}const heading=create('span','block-title');heading.textContent=title||'Page';summary.append(heading);if(text){const body=create('span','block-body');body.textContent=text;summary.append(body)}frame.append(summary)
+  frame.classList.add('has-preview');const image=create('div','comic-card-image'),img=create('img');durableImageSource(img,preview);img.alt=title;img.draggable=false;image.append(img);frame.append(image);if(category||scope.kind==='chapter'){image.classList.add('open-document-preview');image.addEventListener('click',onOpen)}
+  const summary=makeButton('body',scope.kind==='chapter'?'Open '+title:'Copy title or text','block-preview comic-preview'+(category?' labeled-document':''),()=>scope.kind==='chapter'?onOpen():copyText(value));summary.replaceChildren();if(category){const label=create('span','comic-category-label');label.textContent=category;summary.append(label)}const heading=create('span','block-title');heading.textContent=title||'Page';summary.append(heading);if(text){const body=create('span','block-body');body.textContent=text;summary.append(body)}frame.append(summary)
  }else{
-  const content=blockText({title,text},false,onEdit);if(category){const label=create('span','comic-category-label blank-category');label.textContent=category;content.append(label)}if(!title&&!text){const i=create('span','file-placeholder');i.innerHTML=icon('file');content.append(i)}frame.append(content)
+  const content=scope.kind==='chapter'?makeButton('body','Open '+title,'block-content',onOpen):blockText({title,text},false,onEdit);if(scope.kind==='chapter'){content.replaceChildren();const heading=create('span','block-title');heading.textContent=title;content.append(heading)}if(category){const label=create('span','comic-category-label blank-category');label.textContent=category;content.append(label)}if(!title&&!text){const i=create('span','file-placeholder');i.innerHTML=icon('file');content.append(i)}frame.append(content)
  }
  frame.append(makeButton('trash','Delete card','circle small card-delete danger',onDelete));
  pill.addEventListener('click',()=>preview?copyImage(preview,pill):copyText(value,pill));
@@ -957,12 +935,11 @@ function makeComicCard({record,preview,title,text='',category='',scope,onOpen,on
  card.append(frame,pill,actions);return card
 }
 function renderComicLibrary(){
- app.setAttribute('aria-label','Comic library');app.append(toolbar(null,makeButton('upload','Import PDF or images','circle',()=>pickComic({kind:'library'})),makeButton('plus','New document','circle',requestNewSection)));
+ app.setAttribute('aria-label','Comic library');app.append(toolbar(null,makeButton('upload','Import PDF or images','circle',()=>pickComic({kind:'library'})),makeButton('plus','New chapter','circle',requestNewSection)));
  const heading=create('div','library-heading');heading.textContent='Comic library';app.append(heading);
- const p=sharedComic(),keys=assignedSections(p);
- if(!keys.length){const empty=create('div','comic-empty');empty.append(makeButton('upload','Import PDFs','circle large',()=>pickComic({kind:'library'})));app.append(empty);return}
- const grid=create('div','gallery');grid._orderScope={comic:'sections',projectId:p.id};
- for(const key of keys)grid.append(makeComicCard({record:{id:key},preview:sectionPreview(p,key),title:sectionTitle(p,key),category:PANEL_NAMES[key],scope:{kind:'section',projectId:p.id,panel:key},onOpen:()=>openComic(p.id,key),onAdd:()=>pickComic({kind:'panel',projectId:p.id,panel:key}),onEdit:()=>showComicEditor({kind:'section',projectId:p.id,panel:key}),onDelete:()=>askComicDelete({kind:'section',projectId:p.id,panel:key})}));
+ if(!comics.length){const empty=create('div','comic-empty');empty.append(makeButton('upload','Import PDFs','circle large',()=>pickComic({kind:'library'})));app.append(empty);return}
+ const grid=create('div','gallery');grid._orderScope={comic:'chapters'};
+ for(const p of comics)grid.append(makeComicCard({record:p,preview:chapterPreview(p),title:p.title,scope:{kind:'chapter',projectId:p.id},onOpen:()=>openComic(p.id),onAdd:()=>pickComic({kind:'chapter',projectId:p.id}),onEdit:()=>showComicEditor({kind:'chapter',projectId:p.id}),onDelete:()=>askComicDelete({kind:'chapter',projectId:p.id})}));
  app.append(grid)
 }
 function panelPills(p){
@@ -1018,7 +995,7 @@ function exportSelect(p){
 }
 function comicPanelControls(p){
  const controls=create('div','comic-controls');
- controls.append(makeButton('upload','Add PDF or images','circle small',()=>pickComic({kind:'panel',projectId:p.id,panel:comicPanel})),makeButton('plus','Add text page','circle small',()=>showComicEditor({kind:'page',projectId:p.id,panel:comicPanel})),makeButton(comicEditMode?'check':'edit',comicEditMode?'Read pages':'Edit page order','circle small',()=>{comicEditMode=!comicEditMode;comicPageId=null;render()}),exportSelect(p));if(comicEditMode&&comicPanel!=='original'&&p.panels[comicPanel].length&&!comicPageId)controls.append(moveContentsSelect(p));return controls
+ controls.append(makeButton('upload','Add PDF or images','circle small',()=>pickComic({kind:'panel',projectId:p.id,panel:comicPanel})),makeButton('plus','Add text page','circle small',()=>showComicEditor({kind:'page',projectId:p.id,panel:comicPanel})),makeButton(comicEditMode?'check':'edit',comicEditMode?'Read pages':'Edit page order','circle small',()=>{comicEditMode=!comicEditMode;comicPageId=null;render()}),exportSelect(p));if(comicEditMode&&!comicPageId&&sectionTaken(p,comicPanel)){if(comicPanel!=='original'&&p.panels[comicPanel].length)controls.append(moveContentsSelect(p));controls.append(makeButton('trash','Delete current section','circle small danger',()=>askComicDelete({kind:'section',projectId:p.id,panel:comicPanel})))}return controls
 }
 function renderPageBody(page,large=true){
  const paper=create('div','reader-page');paper.dataset.readerPage=page.id;
@@ -1036,10 +1013,10 @@ function renderPageBody(page,large=true){
 function renderComic(){
  const p=projectById(activeComicId);if(!p){workspaceMode='comics';renderComicLibrary();return}
  const pages=p.panels[comicPanel],page=pages.find(x=>x.id===comicPageId);
- app.setAttribute('aria-label',sectionTitle(p,comicPanel)+' '+PANEL_NAMES[comicPanel]);
+ app.setAttribute('aria-label',p.title+' '+PANEL_NAMES[comicPanel]);
  const back=makeButton('back','Back','circle',()=>{if(comicPageId){comicPageId=null;render()}else goComicLibrary()});
  const bar=toolbar(back,comicPanelControls(p));bar.classList.add('comic-toolbar');
- const [nav,actions]=bar.children,title=projectTitle(p);title.title=sectionTitle(p,comicPanel);nav.append(title);
+ const [nav,actions]=bar.children,title=projectTitle(p);nav.append(title);
  bar.insertBefore(panelPills(p),actions);app.append(bar);
  if(page||!comicEditMode||!pages.length){renderReadingWorkspace(p,pages,page?.id||null);return}
  const grid=create('div','gallery');grid._orderScope={comic:'pages',projectId:p.id,panel:comicPanel};
@@ -1051,52 +1028,55 @@ async function updateComic(id,fn){const p=projectById(id);if(!p)throw Error('Com
 function reorderComics(grid,scope,keys){
  if(scope.comic==='pages'&&scope.panel==='original'){render();return}
  queue(async()=>{
-  if(scope.comic==='tabs'){
-   await updateComic(scope.projectId,p=>({...p,panelOrder:panelOrderFor({...p,panelOrder:keys})}));
-  }else if(scope.comic==='sections'){
-   await updateComic(scope.projectId,p=>{
-    const occupied=assignedSections(p),ordered=orderByKeys(occupied,keys,key=>key).filter(key=>key!=='original');
-    const panelOrder=panelOrderFor(p).map(key=>key==='original'||!occupied.includes(key)?key:ordered.shift());
-    return {...p,panelOrder}
-   })
-  }else await updateComic(scope.projectId,p=>({...p,panels:{...p.panels,[scope.panel]:orderByKeys(p.panels[scope.panel],keys,c=>c.id)}}));
-  if(scope.comic==='tabs'){renderSidebar();if(!grid.isConnected)render()}
-  else if(scope.sidebar){
-   // The live drawer order is already correct; update the main library grid
-   // without replacing the dragged element before its landing animation.
-   if(workspaceMode==='comics'){
-    const other=Array.from(app.children).find(n=>n._orderScope?.comic==='sections');
+  if(scope.comic==='chapters'){
+   await commitComicCollection(orderedChapters(orderByKeys(comics,keys,p=>p.id)));
+   if(scope.sidebar){
+    const other=Array.from(app.children).find(n=>n._orderScope?.comic==='chapters');
     if(other)for(const row of orderByKeys(Array.from(other.children),keys,n=>n.dataset.cardKey))other.append(row)
-   }
-   if(!grid.isConnected)renderSidebar();if(workspaceMode==='comic')render()
-  }else{renderSidebar();if(!grid.isConnected)render()}
+   }else renderSidebar();
+   if(!grid.isConnected)render();return
+  }
+  if(scope.comic==='tabs')await updateComic(scope.projectId,p=>({...p,panelOrder:panelOrderFor({...p,panelOrder:keys})}));
+  else await updateComic(scope.projectId,p=>({...p,panels:{...p.panels,[scope.panel]:orderByKeys(p.panels[scope.panel],keys,c=>c.id)}}));
+  renderSidebar();if(!grid.isConnected)render()
  }).catch(()=>{render();feedback(false)})
 }
 function showComicEditor(target){
- comicEditTarget={...target};const project=projectById(target.projectId)||sharedComic(),page=project?.panels[target.panel]?.find(x=>x.id===target.pageId);
- q('comicTitleInput').value=target.kind==='section'?(target.isNew?'':sectionTitle(project,target.panel)):page?.title||'';
- q('comicTextInput').value=page?.text||'';q('comicTextField').hidden=target.kind==='section';comicEditor.showModal();q('comicTitleInput').focus()
+ if(!canEdit())return;
+ comicEditTarget={...target};const project=projectById(target.projectId),page=project?.panels[target.panel]?.find(x=>x.id===target.pageId);
+ q('comicTitleInput').value=target.kind==='chapter'?(target.isNew?nextChapterTitle():project?.title||''):target.kind==='section'?sectionTitle(project,target.panel):page?.title||'';
+ q('comicTitleInput').placeholder=target.kind==='chapter'?'Chapter title':'Title';
+ q('comicTitleInput').maxLength=160;q('comicTitleInput').required=target.kind==='chapter';
+ q('comicTextInput').value=page?.text||'';q('comicTextField').hidden=target.kind!=='page';comicEditor.showModal();q('comicTitleInput').focus()
 }
 q('cancelComicEditor').addEventListener('click',()=>comicEditor.close());
 q('comicEditorForm').addEventListener('submit',event=>{
- event.preventDefault();const target=comicEditTarget;if(!target)return;
- const title=q('comicTitleInput').value.trim()||(target.kind==='section'?PANEL_NAMES[target.panel]:'Untitled'),text=q('comicTextInput').value;
+ event.preventDefault();const target=comicEditTarget;if(!target||!canEdit())return;
+ const rawTitle=q('comicTitleInput').value.trim();if(target.kind==='chapter'&&!rawTitle){q('comicTitleInput').focus();return}
+ const title=rawTitle||(target.kind==='section'?PANEL_NAMES[target.panel]:'Untitled'),text=q('comicTextInput').value;
  q('saveComicEditor').disabled=true;
  queue(async()=>{
-  if(target.kind==='section'){
-   const p=sharedComic()||newProject(title);if(target.isNew&&sectionTaken(p,target.panel))throw Error('Section already assigned');
-   await putSharedComic({...p,sectionTitles:{...p.sectionTitles,[target.panel]:title}})
+  if(target.kind==='chapter'){
+   if(target.isNew){const p=newProject(title);await commitComicCollection(orderedChapters([...comics,p]));workspaceMode='comics';activeComicId=null;comicPageId=null}
+   else await updateComic(target.projectId,p=>({...p,title}));
+  }else if(target.kind==='section'){
+   await updateComic(target.projectId,p=>({...p,sectionTitles:{...p.sectionTitles,[target.panel]:title}}))
   }else await updateComic(target.projectId,p=>{const pages=p.panels[target.panel];return {...p,sectionTitles:{...p.sectionTitles,[target.panel]:sectionTaken(p,target.panel)?sectionTitle(p,target.panel):PANEL_NAMES[target.panel]},panels:{...p.panels,[target.panel]:target.pageId?pages.map(page=>page.id===target.pageId?{...page,title,text}:page):[...pages,pageFromText(title,text)]}}});
   comicEditor.close();render();feedback(true)
  }).catch(()=>feedback(false)).finally(()=>q('saveComicEditor').disabled=false)
 });
-function askComicDelete(target){comicDeleteTarget={...target};deletion=null;confirm.showModal();q('cancelDelete').focus()}
+function askComicDelete(target){if(!canEdit())return;comicDeleteTarget={...target};deletion=null;const message=q('confirmMessage');message.textContent=target.kind==='chapter'?'Delete '+(projectById(target.projectId)?.title||'chapter')+' and all its sections?':'';message.hidden=target.kind!=='chapter';confirm.showModal();q('cancelDelete').focus()}
 async function removeComicTarget(target){
- if(target.kind==='section'){
+ if(target.kind==='chapter'){
+  // Only this chapter and its private notebook are removed.
+  const key=sharedNoteKey(target.projectId);clearTimeout(noteTimers.get(key));noteTimers.delete(key);noteDrafts.delete(key);
+  await commitComicCollection(orderedChapters(comics.filter(p=>p.id!==target.projectId)));
+  if(activeComicId===target.projectId){activeComicId=null;comicPageId=null;workspaceMode='comics'}
+ }else if(target.kind==='section'){
   await updateComic(target.projectId,p=>{const sectionTitles={...p.sectionTitles};delete sectionTitles[target.panel];
    return {...p,sectionTitles,panels:{...p.panels,[target.panel]:[]}}
   });
-  if(comicPanel===target.panel)comicPageId=null
+  if(activeComicId===target.projectId&&comicPanel===target.panel)comicPageId=null
  }else await updateComic(target.projectId,p=>({...p,panels:{...p.panels,[target.panel]:p.panels[target.panel].filter(c=>c.id!==target.pageId)}}))
 }
 let pdfRuntimePromise=null;
@@ -1148,64 +1128,94 @@ async function splitPdf(file){
  return pages
 }
 function requestNewSection(){
- if(!canEdit())return;
- if(categoryDialog.open)return;
- showSectionPicker([{name:'New document'}],{kind:'library'},[0],true)
+ if(!canEdit()||categoryDialog.open)return;
+ showComicEditor({kind:'chapter',isNew:true})
 }
 function requestComicImport(files,target){
- if(!canEdit())return;
- if(!files.length||!target||categoryDialog.open)return;
- // Images dropped directly into a document are pages of that existing document,
- // not a second document assignment. PDFs and files added from the library get a unique section.
- const classify=files.map((file,i)=>isPdf(file)||target.kind==='library'?i:-1).filter(i=>i>=0);
- if(!classify.length){importComicFiles(files,target,files.map(()=>target.panel),[]);return}
- showSectionPicker(files,target,classify,false)
+ if(!canEdit()||!files.length||!target||categoryDialog.open)return;
+ // Images added inside a specific section remain ordinary page additions;
+ // a PDF or a library import must be explicitly assigned to a chapter/section.
+ const classify=files.map((file,i)=>isPdf(file)||target.kind!=='panel'?i:-1).filter(i=>i>=0);
+ if(!classify.length){importComicFiles(files,target,files.map(()=>target.panel),[],files.map(()=>target.projectId),[]);return}
+ showSectionPicker(files,target,classify)
 }
-function showSectionPicker(files,target,classify,isNew){
- const p=sharedComic(),defaultPanel=PANELS.includes(target.panel)?target.panel:'original';
- const sections=files.map((file,i)=>classify.includes(i)?null:target.panel);
- if(classify.length===1){
-  const free=freeSections(p);sections[classify[0]]=free.includes(defaultPanel)?defaultPanel:null
- }
- importChoice={files:[...files],target:{...target},sections,classify:[...classify],isNew,buttons:[]};
+function draftChapter(choice){
+ const draft={id:uid(),title:nextChapterTitle(choice.drafts.map(p=>p.title))};
+ choice.drafts.push(draft);return draft
+}
+function importChapter(choice,id){return projectById(id)||choice.drafts.find(p=>p.id===id)||null}
+function defaultImportSection(choice,index){
+ const p=importChapter(choice,choice.chapters[index]),key=PANELS.includes(choice.target.panel)?choice.target.panel:'original';
+ if(!p||sectionTaken(p,key)||choice.classify.some(other=>other!==index&&choice.chapters[other]===p.id&&choice.sections[other]===key))return null;
+ return key
+}
+function showSectionPicker(files,target,classify){
+ const preferred=projectById(target.projectId)||(comics.length===1?comics[0]:null);
+ const choice={files:[...files],target:{...target},sections:files.map((file,i)=>classify.includes(i)?null:target.panel),chapters:files.map((file,i)=>classify.includes(i)?preferred?.id||null:target.projectId),classify:[...classify],drafts:[],rows:[]};
+ if(!comics.length){const draft=draftChapter(choice);for(const i of classify)choice.chapters[i]=draft.id}
+ if(classify.length===1)choice.sections[classify[0]]=defaultImportSection(choice,classify[0]);
+ importChoice=choice;
  const list=q('categoryChoices');list.replaceChildren();
  for(const index of classify){
   const file=files[index],item=create('div','import-category-item'),title=create('div','import-file-title');title.textContent=file.name||fileTitle(file);item.append(title);
+  const chapterLabel=create('div','import-field-label');chapterLabel.textContent='Chapter';item.append(chapterLabel);
+  const chapters=create('div','panel-pills import-pills chapter-pills');chapters.setAttribute('role','radiogroup');chapters.setAttribute('aria-label','Chapter for '+fileTitle(file));item.append(chapters);
+  const titleField=create('label','chapter-name-field'),input=create('input','chapter-name-input');input.type='text';input.placeholder='Chapter title';input.setAttribute('aria-label','New chapter title');input.maxLength=160;titleField.append(input);item.append(titleField);
+  input.addEventListener('input',()=>{if(importChoice!==choice)return;const draft=choice.drafts.find(p=>p.id===choice.chapters[index]);if(draft){draft.title=input.value;refreshSectionPicker()}});
+  const sectionLabel=create('div','import-field-label');sectionLabel.textContent='Section';item.append(sectionLabel);
   const group=create('div','panel-pills import-pills');group.setAttribute('role','radiogroup');group.setAttribute('aria-label','Section for '+fileTitle(file));
+  const buttons=[];
   for(const key of PANELS){
    const button=create('button','panel-pill');button.type='button';button.textContent=PANEL_NAMES[key];button.setAttribute('role','radio');
-   button.addEventListener('click',()=>{if(!importChoice||button.disabled)return;importChoice.sections[index]=importChoice.sections[index]===key?null:key;refreshSectionPicker()});
-   importChoice.buttons.push({index,key,button});group.append(button)
-  }item.append(group);list.append(item)
+   button.addEventListener('click',()=>{if(importChoice!==choice||button.disabled)return;choice.sections[index]=key;refreshSectionPicker()});buttons.push({key,button});group.append(button)
+  }
+  item.append(group);list.append(item);choice.rows.push({index,chapters,titleField,input,buttons})
  }
- const status=create('div','category-status');importChoice.status=status;list.append(status);refreshSectionPicker();categoryDialog.showModal()
+ const status=create('div','category-status');choice.status=status;list.append(status);refreshSectionPicker();categoryDialog.showModal()
 }
 function refreshSectionPicker(){
- const choice=importChoice;if(!choice)return;const p=sharedComic();
- for(const {index,key,button} of choice.buttons){
-  const taken=sectionTaken(p,key)||choice.classify.some(other=>other!==index&&choice.sections[other]===key);
-  const on=!taken&&choice.sections[index]===key;button.disabled=taken;button.classList.toggle('selected',on);button.setAttribute('aria-checked',String(on));button.title=taken?'Section already assigned':'';
+ const choice=importChoice;if(!choice)return;
+ const options=[...comics,...choice.drafts];
+ for(const row of choice.rows){
+  const {index,chapters,titleField,input,buttons}=row;
+  chapters.replaceChildren();
+  for(const p of options){
+   const button=create('button','panel-pill chapter-choice');button.type='button';button.textContent=p.title.trim()||'New chapter';button.setAttribute('role','radio');button.classList.toggle('selected',choice.chapters[index]===p.id);button.setAttribute('aria-checked',String(choice.chapters[index]===p.id));
+   button.addEventListener('click',()=>{if(importChoice!==choice)return;if(choice.chapters[index]!==p.id){choice.chapters[index]=p.id;choice.sections[index]=defaultImportSection(choice,index);refreshSectionPicker()}});chapters.append(button)
+  }
+  const plus=makeButton('plus','New chapter','panel-pill chapter-add',()=>{if(importChoice!==choice)return;const draft=draftChapter(choice);choice.chapters[index]=draft.id;choice.sections[index]=defaultImportSection(choice,index);refreshSectionPicker();input.focus();input.select?.()});chapters.append(plus);
+  const draft=choice.drafts.find(p=>p.id===choice.chapters[index]);titleField.hidden=!draft;if(draft&&input.value!==draft.title)input.value=draft.title;
+  const p=importChapter(choice,choice.chapters[index]);
+  for(const {key,button} of buttons){
+   const taken=sectionTaken(p,key)||choice.classify.some(other=>other!==index&&choice.chapters[other]===p?.id&&choice.sections[other]===key);
+   const on=!!p&&!taken&&choice.sections[index]===key;button.disabled=!p||taken;button.classList.toggle('selected',on);button.setAttribute('aria-checked',String(on));button.title=taken?'Section already assigned':''
+  }
  }
- const available=freeSections(p).length;
- choice.status.textContent=available===0?'All seven sections are assigned.':choice.classify.length>available?'Only '+available+' section'+(available===1?' is':'s are')+' available. Cancel and choose fewer files.':'';
- const valid=choice.classify.every(i=>PANELS.includes(choice.sections[i])&&!sectionTaken(p,choice.sections[i]))&&new Set(choice.classify.map(i=>choice.sections[i])).size===choice.classify.length;
+ const valid=choice.classify.every(i=>{const p=importChapter(choice,choice.chapters[i]);return !!p&&!!p.title.trim()&&PANELS.includes(choice.sections[i])&&!sectionTaken(p,choice.sections[i])})&&
+  new Set(choice.classify.map(i=>JSON.stringify([choice.chapters[i],choice.sections[i]]))).size===choice.classify.length;
+ const full=choice.classify.some(i=>{const p=importChapter(choice,choice.chapters[i]);return !!p&&PANELS.every(key=>sectionTaken(p,key)||choice.classify.some(other=>other!==i&&choice.chapters[other]===p.id&&choice.sections[other]===key))});
+ choice.status.textContent=full?'This chapter has no free sections. Choose another chapter or add one.':'';
  q('saveCategory').disabled=!valid
 }
 q('cancelCategory').addEventListener('click',()=>{importChoice=null;categoryDialog.close()});
 categoryDialog.addEventListener('cancel',()=>{importChoice=null});
 q('saveCategory').addEventListener('click',()=>{
  const choice=importChoice;if(!choice||q('saveCategory').disabled)return;importChoice=null;categoryDialog.close();
- if(choice.isNew){showComicEditor({kind:'section',projectId:sharedComic()?.id,panel:choice.sections[0],isNew:true});return}
- importComicFiles(choice.files,choice.target,choice.sections,choice.classify)
+ importComicFiles(choice.files,choice.target,choice.sections,choice.classify,choice.chapters,choice.drafts)
 });
-async function importComicFiles(files,target,sections=[],classify=files.map((file,i)=>isPdf(file)||target.kind==='library'?i:-1).filter(i=>i>=0)){
- if(!files.length||!target)return;
+async function importComicFiles(files,target,sections=[],classify=[],chapterIds=files.map(()=>target.projectId),drafts=[]){
+ if(!canEdit()||!files.length||!target)return;
  setBusy('Importing pages…');
  queue(async()=>{
-  const existing=sharedComic();
-  // Revalidate the unique assignments in the write queue; rapid imports can't overwrite a slot.
-  const reserved=classify.map(i=>sections[i]);
-  if(reserved.some(key=>!PANELS.includes(key)||sectionTaken(existing,key))||new Set(reserved).size!==reserved.length)throw Error('Section already assigned');
+  // Revalidate each chapter/section pair within the write queue.
+  const proposed=new Map(comics.map(p=>[p.id,p]));
+  const newDrafts=new Map(drafts.map(d=>[d.id,d]));
+  const reserved=new Set();
+  for(const [i,file] of files.entries()){
+   const id=chapterIds[i],key=sections[i],p=proposed.get(id)||newDrafts.get(id),pair=JSON.stringify([id,key]);
+   if(!p||!PANELS.includes(key)||!p.title.trim())throw Error('Choose a chapter and section');
+   if(classify.includes(i)){if(sectionTaken(p,key)||reserved.has(pair))throw Error('Section already assigned');reserved.add(pair)}
+  }
   const additions=[];let errors=0,previewFailures=0;
   for(const [i,file] of files.entries()){
    try{
@@ -1214,23 +1224,23 @@ async function importComicFiles(files,target,sections=[],classify=files.map((fil
     else if(await validImage(file))pages=[pageFromImage(await durableImage(file),fileTitle(file))];
     else throw Error('Unsupported file');
     previewFailures+=pages.filter(p=>p.kind==='pdf'&&!p.preview).length;
-    const key=sections[i];if(!PANELS.includes(key))throw Error('No section selected');
-    if(pages.length)additions.push({file,pages,section:key,assigned:classify.includes(i)})
+    if(pages.length)additions.push({file,pages,chapterId:chapterIds[i],section:sections[i],assigned:classify.includes(i)})
    }catch(error){console.warn('Unable to import file',error);errors++}
   }
   if(!additions.length){feedback(false);return}
-  const p=existing||newProject(fileTitle(additions[0].file)),panels=Object.fromEntries(PANELS.map(key=>[key,[...p.panels[key]]])),sectionTitles={...p.sectionTitles};
-  // New document titles use the filename. Additional image pages keep the existing name.
-  for(const item of additions.filter(item=>item.assigned))sectionTitles[item.section]=fileTitle(item.file);
-  for(const key of PANELS){
-   const items=additions.filter(item=>item.section===key);if(!items.length)continue;
-   if(!Object.prototype.hasOwnProperty.call(sectionTitles,key))sectionTitles[key]=fileTitle(items[0].file);
-   const current=panels[key],index=key!=='original'&&key===target.panel&&target.afterId?current.findIndex(c=>c.id===target.afterId):-1;
-   current.splice(index<0?current.length:index+1,0,...items.flatMap(item=>item.pages))
+  for(const id of new Set(additions.map(item=>item.chapterId))){
+   const p=proposed.get(id)||{...newProject(newDrafts.get(id).title.trim()),id},panels=Object.fromEntries(PANELS.map(key=>[key,[...p.panels[key]]])),sectionTitles={...p.sectionTitles};
+   for(const key of PANELS){
+    const items=additions.filter(item=>item.chapterId===id&&item.section===key);if(!items.length)continue;
+    if(!Object.prototype.hasOwnProperty.call(sectionTitles,key))sectionTitles[key]=fileTitle(items[0].file);
+    const current=panels[key],index=key!=='original'&&id===target.projectId&&key===target.panel&&target.afterId?current.findIndex(c=>c.id===target.afterId):-1;
+    current.splice(index<0?current.length:index+1,0,...items.flatMap(item=>item.pages))
+   }
+   proposed.set(id,{...p,panels,sectionTitles})
   }
-  await putSharedComic({...p,panels,sectionTitles});
-  if(target.kind==='library'){workspaceMode='comics';activeComicId=null;comicPageId=null;setSidebar(false)}
-  else if(workspaceMode==='comic'){activeComicId=p.id;comicPanel=additions[0].section;comicPageId=null}
+  await commitComicCollection(orderedChapters([...proposed.values()]));
+  if(target.kind==='library'||target.kind==='chapter'){workspaceMode='comics';activeComicId=null;comicPageId=null;setSidebar(false)}
+  else if(workspaceMode==='comic'){activeComicId=additions[0].chapterId;comicPanel=additions[0].section;comicPageId=null}
   render();feedback(!errors&&!previewFailures)
  }).catch(error=>{console.warn(error);feedback(false)}).finally(clearBusy)
 }
@@ -1288,7 +1298,7 @@ async function exportComic(id,panels){
   await pending;
   const latest=projectById(id);if(!latest)throw Error('Comic unavailable');
   const blob=await buildComicPdf(latest,panels),url=URL.createObjectURL(blob),a=create('a');
-  a.href=url;a.download=((panels.length===1?sectionTitle(latest,panels[0]):latest.title).replace(/[\\/:*?"<>|]/g,'-')||'Comic')+(panels.length===1?' - '+PANEL_NAMES[panels[0]]:' - All panels')+'.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);feedback(true)
+  a.href=url;a.download=(latest.title.replace(/[\\/:*?"<>|]/g,'-')||'Comic')+(panels.length===1?' - '+PANEL_NAMES[panels[0]]:' - All panels')+'.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);feedback(true)
  }catch(error){console.warn(error);feedback(false)}finally{clearBusy()}
 }
 function hasImages(e){const types=Array.from(e.dataTransfer?.types||[]);return types.includes('Files')||types.includes('application/x-character-vault-image')||!!draggedImage}
@@ -1300,7 +1310,7 @@ function targetCard(e){return e.target instanceof Element?e.target.closest('[dat
 function comicTargetCard(e){return e.target instanceof Element?e.target.closest('[data-comic-target]'):null}
 const isDrawerTarget=e=>e.target instanceof Element&&!!e.target.closest('#sidebar');
 function comicDropTarget(e){
- if(isDrawerTarget(e)||workspaceMode==='comics'){const c=comicTargetCard(e)?._comicTarget;return c?.kind==='section'?{kind:'panel',projectId:c.projectId,panel:c.panel}:{kind:'library'}}
+ if(isDrawerTarget(e)||workspaceMode==='comics'){const c=comicTargetCard(e)?._comicTarget;return c?.kind==='chapter'?{kind:'chapter',projectId:c.projectId}:{kind:'library'}}
  if(workspaceMode==='comic'){
   const c=comicTargetCard(e)?._comicTarget;
   return {kind:'panel',projectId:activeComicId,panel:comicPanel,afterId:c?.pageId||null}
@@ -1384,13 +1394,13 @@ function getViewState(){
 function applyViewState(state){
  if(!state||typeof state!=='object')return;
  if(Array.isArray(state.activePath))activePath=state.activePath.filter(x=>typeof x==='string');
- if(state.workspaceMode==='comic'&&sharedComic()){
-  workspaceMode='comic';activeComicId=sharedComic().id;comicPanel=PANELS.includes(state.comicPanel)?state.comicPanel:'original';comicEditMode=!!state.comicEditMode;
+ if(state.workspaceMode==='comic'&&projectById(state.activeComicId)){
+  workspaceMode='comic';activeComicId=state.activeComicId;comicPanel=PANELS.includes(state.comicPanel)?state.comicPanel:'original';comicEditMode=!!state.comicEditMode;
   comicPageId=state.comicPageId||null
  }else if(state.workspaceMode==='comics'){workspaceMode='comics';activeComicId=null}
  else{workspaceMode='vault'}
  readerPositions=state.readerPositions&&typeof state.readerPositions==='object'?state.readerPositions:{};
- const p=sharedComic();if(p)for(const id of p.legacyComicIds||[])if(id!==p.id)for(const key of PANELS)for(const mode of [':edit',':read']){
+ for(const p of comics)for(const id of p.legacyComicIds||[])if(id!==p.id)for(const key of PANELS)for(const mode of [':edit',':read']){
   const current=noteKey(p.id,key)+mode,prior=noteKey(id,key)+mode;
   if(!Number.isFinite(readerPositions[current])&&Number.isFinite(readerPositions[prior]))readerPositions[current]=readerPositions[prior]
  }

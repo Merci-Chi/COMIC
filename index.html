@@ -265,6 +265,17 @@ body.reordering.dragging-background #app,body.reordering #sidebar.comic-dragging
 .import-pills .panel-pill:disabled:hover{color:#bcbcbc;background:transparent}
 .category-status{font-size:13px;color:#bdbdbd;line-height:1.5;padding-top:10px}
 .category-status:empty{display:none}
+.import-field-label{color:#bdbdbd;font-size:12px;font-weight:600;margin:12px 0 6px}
+.chapter-pills{justify-content:flex-start}
+.chapter-choice{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.chapter-add{display:grid;place-items:center;min-width:44px}
+.chapter-add svg{width:19px;height:19px}
+.chapter-name-field{display:block;margin-top:9px}
+.chapter-name-field[hidden],.confirm-message[hidden]{display:none}
+.chapter-name-input{width:100%;border:1.5px solid #151515;border-radius:9px;background:#292929;color:#ddd;font:inherit;padding:10px 12px}
+.chapter-title-button{border:0;background:none;text-align:left;padding:0;cursor:pointer}
+.chapter-title-button:hover{color:#fff}
+.confirm-message{text-align:center;color:#ddd;font-size:14px;line-height:1.4}
 
 
 /* Password access: viewers see reading/navigation only. */
@@ -318,8 +329,8 @@ body.reordering.dragging-background #app,body.reordering #sidebar.comic-dragging
 </div>
 </form>
 </dialog>
-<dialog id="categoryDialog" aria-label="Choose document section">
-<div class="category-heading">Choose section</div>
+<dialog id="categoryDialog" aria-label="Choose chapter and section">
+<div class="category-heading">Choose chapter and section</div>
 <div id="categoryChoices"></div>
 <div class="dialog-actions"><button type="button" id="cancelCategory" class="circle" aria-label="Cancel import"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button><button type="button" id="saveCategory" class="circle confirm" aria-label="Import selected categories"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg></button></div>
 </dialog>
@@ -330,7 +341,7 @@ body.reordering.dragging-background #app,body.reordering #sidebar.comic-dragging
 <label class="field" id="comicTextField"><span id="comicTextIcon"></span><textarea id="comicTextInput" placeholder="Manuscript or text" aria-label="Manuscript or text"></textarea></label>
 </div><div class="dialog-actions"><button type="button" id="cancelComicEditor" class="circle" aria-label="Cancel"></button><button type="submit" id="saveComicEditor" class="circle confirm" aria-label="Save"></button></div>
 </form></dialog>
-<dialog id="confirmDialog" aria-label="Confirm deletion"><div class="confirm-symbol" id="confirmSymbol"></div><div class="dialog-actions"><button id="cancelDelete" class="circle" aria-label="Cancel deletion"></button><button id="confirmDelete" class="circle danger" aria-label="Delete"></button></div></dialog>
+<dialog id="confirmDialog" aria-label="Confirm deletion"><div class="confirm-symbol" id="confirmSymbol"></div><p id="confirmMessage" class="confirm-message" hidden></p><div class="dialog-actions"><button id="cancelDelete" class="circle" aria-label="Cancel deletion"></button><button id="confirmDelete" class="circle danger" aria-label="Delete"></button></div></dialog>
 <div id="feedback" role="status" aria-live="polite"></div>
 <div id="busy" role="status" aria-live="polite"><span class="busy-spin"></span><span id="busyMessage"></span></div>
 
@@ -614,6 +625,6 @@ THE SOFTWARE.
 
 Lucide panel-left icon: ISC license, https://lucide.dev/icons/panel-left
 -->
-<script src="./vault-app.js?v=3.6"></script>
+<script src="./vault-app.js?v=3.7"></script>
 </body>
 </html>
