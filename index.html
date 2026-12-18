@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#303030">
-<meta name="description" content="A private minimalist character vault.">
-<title>Character Vault</title>
+<meta name="description" content="A private character and comic library.">
+<title>Character Library</title>
 <style>
 :root{color-scheme:dark;--bg:#303030;--panel:#383838;--raised:#414141;--ink:#101010;--fg:#ddd;--muted:#888;--radius:12px;--shadow:0 3px 0 #0007}
 *{box-sizing:border-box}
@@ -471,6 +471,28 @@ body.reordering.dragging-background #app,body.reordering #sidebar.comic-dragging
  .toolbar:not(.comic-toolbar){flex-wrap:wrap}
 }
 .contents-card .card-actions{grid-template-columns:repeat(4,minmax(0,1fr))}
+.character-group-frame{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:var(--fg);text-align:center;padding:16px;cursor:pointer}
+.character-group-frame:hover{background:#3b3b3b}
+.character-group-symbol svg{width:55px;height:55px;stroke-width:1.2;color:#b7b7b7}
+.character-group-name{font-size:19px;font-weight:650;overflow-wrap:anywhere}
+.character-group-count{font-size:13px;color:#aaa}
+.character-group-card.drop-target .card-frame{outline:2px dashed #aaa;outline-offset:4px}
+.character-group-card{display:block}
+.chapter-assignments{border:1px solid #151515;border-radius:9px;margin:0;padding:9px 12px 12px;min-width:0}
+.chapter-assignments[hidden]{display:none}
+.chapter-assignments legend{font-size:13px;font-weight:600;color:#ccc;padding:0 5px}
+#editorChapterOptions{display:flex;flex-direction:column;gap:7px;max-height:145px;overflow:auto}
+.chapter-assignment{display:flex;align-items:center;gap:9px;font-size:14px;cursor:pointer}
+.chapter-assignment input{accent-color:#879e89;width:17px;height:17px}
+body.vault-nesting-drag .character-toolbar:has([data-vault-back-drop]){position:sticky;top:0;z-index:50;background:var(--bg);padding:8px 0}
+.character-card.nest-drop-target .card-frame{outline:2px solid #90b99a;outline-offset:3px;box-shadow:0 0 0 5px #90b99a33}
+.character-card.nest-drop-target .card-frame::after{content:'Move into contents';position:absolute;z-index:10;left:50%;top:50%;transform:translate(-50%,-50%);background:#223a2b;color:#e4f5e8;border:1px solid #90b99a;border-radius:999px;white-space:nowrap;padding:8px 10px;font-size:12px;font-weight:650;pointer-events:none;box-shadow:0 3px 10px #0008}
+.drag-ghost.nest-ready{opacity:.38}
+.drag-ghost.nest-ready>.vault-card{transform:scale(.92);filter:drop-shadow(0 7px 9px #0006)}
+.back-drop-target{position:relative;background:#3c5948!important;outline:2px solid #90b99a;outline-offset:3px}
+.back-drop-target::after{content:'Move up one level';position:absolute;left:0;top:calc(100% + 10px);z-index:5;background:#223a2b;color:#e4f5e8;border:1px solid #90b99a;border-radius:8px;white-space:nowrap;padding:7px 9px;font-size:12px;font-weight:650;pointer-events:none}
+@media(max-width:580px){.character-group-name{font-size:16px}.character-group-symbol svg{width:43px;height:43px}.character-card.nest-drop-target .card-frame::after{font-size:10px;padding:7px 6px}}
+
 .card-transfer-row .card-view-image{flex:none}
 .card-frame.empty-card-shake{animation:empty-card-shake .3s ease-in-out}
 @keyframes empty-card-shake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-5px)}40%,80%{transform:translateX(5px)}}
@@ -503,6 +525,7 @@ body.reordering.dragging-background #app,body.reordering #sidebar.comic-dragging
 <label class="field"><span id="titleIcon"></span><input id="blockTitle" aria-label="Card title" placeholder="Title" autocomplete="off"></label>
 <div class="editor-images" id="editorImages" aria-label="Card images"></div>
 <label class="field"><span id="bodyIcon"></span><textarea id="blockText" aria-label="Card text" placeholder="Text" spellcheck="false"></textarea></label>
+<fieldset id="editorChapters" class="chapter-assignments" hidden><legend>Chapters</legend><div id="editorChapterOptions"></div></fieldset>
 </div>
 <div class="dialog-actions">
 <button type="button" id="cancelEditor" class="circle" aria-label="Cancel"></button>
@@ -806,6 +829,6 @@ THE SOFTWARE.
 
 Lucide panel-left icon: ISC license, https://lucide.dev/icons/panel-left
 -->
-<script src="./vault-app.js?v=3.16"></script>
+<script src="./vault-app.js?v=3.17"></script>
 </body>
 </html>

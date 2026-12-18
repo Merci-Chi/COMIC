@@ -8,6 +8,7 @@ const icons={
  // Panel-left: Lucide (ISC), https://lucide.dev/icons/panel-left
  panelLeft:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/>',
  book:'<path d="M4 19.5V5a2 2 0 0 1 2-2h14v18H6a2 2 0 0 1 0-4h14"/>',
+ folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
  cards:'<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/>',
  file:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h6"/>',
  download:'<path d="M12 3v13m-5-5 5 5 5-5M4 17v4h16v-4"/>',
@@ -37,7 +38,7 @@ const app=q('app'),input=q('photoInput'),editor=q('editorDialog'),confirm=q('con
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);
 const create=(tag,cls)=>{const node=document.createElement(tag);if(cls)node.className=cls;return node};
 function makeButton(name,label,cls='circle',action){const el=create('button',cls);el.type='button';el.className=cls;el.setAttribute('aria-label',label);el.innerHTML=icon(name);const editorOnly=['trash','grip','imagePlus','edit','plus','upload','copy','check','file','undo','redo'].includes(name);if(editorOnly)el.classList.add('editor-only');if(action)el.addEventListener('click',event=>{if(!editorOnly||canEdit())action(event)});return el}
-let characters=[],activePath=[],database=null,urls=[],urlByBlob=new WeakMap(),editTarget=null,editDraft=[],draftVersion=0,draftLoading=0,deletion=null,pickerTarget=null,feedbackTimer=0,draggedImage=null,dropHighlight=null;
+let characters=[],activePath=[],characterGroup=null,database=null,urls=[],urlByBlob=new WeakMap(),editTarget=null,editDraft=[],draftVersion=0,draftLoading=0,deletion=null,pickerTarget=null,feedbackTimer=0,draggedImage=null,dropHighlight=null;
 let pending=Promise.resolve(),ready,reorderSession=null;
 const shiftAnimations=new WeakMap();
 const titleContrastJobs=[];let titleContrastFrame=0;
@@ -96,8 +97,8 @@ function attachImages(card,images,labels){
  return {...card,images:empty?[images[0]]:card.images,imageLabels:empty?[labels[0]||'']:card.imageLabels,
   children:[...card.children,...images.slice(offset).map((blob,i)=>newCard([blob],[labels[i+offset]||'']))]}
 }
-function rootCard(images=[],labels=[],title='',text=''){
- return {...newCard(images,labels,title,text),vaultSchema:3,createdAt:Date.now()}
+function rootCard(images=[],labels=[],title='',text='',group=characterGroup){
+ return {...newCard(images,labels,title,text),vaultSchema:3,createdAt:Date.now(),chapterIds:chapterIdsForGroup(group)}
 }
 // Image bytes are retained in memory for display and uploaded to private cloud storage.
 const BINARY_TAG='cv-binary-v1',FALLBACK_KEY='character-vault.local-fallback.v1',VIEW_KEY='character-vault.view.v1',NOTE_KEY='character-vault.notes-journal.v1';
@@ -480,7 +481,7 @@ function clearCloudMemory(){
  if(imageViewer.open)imageViewer.close();clearImageViewer();resetEditHistory();
  clearTimeout(cloudRetryTimer);clearTimeout(viewTimer);mobileNotesOpen=false;cloudLoaded=false;cloudDirty=false;cloudConflict=false;
  for(const timer of noteTimers.values())clearTimeout(timer);noteTimers.clear();noteDrafts.clear();
- if(readerCleanup)readerCleanup();readerCleanup=null;releaseUrls();characters=[];comics=[];activePath=[];activeComicId=null;workspaceMode='vault';comicPageId=null;comicEditMode=false;comicPanel='original';readerPositions={};
+ if(readerCleanup)readerCleanup();readerCleanup=null;releaseUrls();characters=[];comics=[];activePath=[];characterGroup=null;activeComicId=null;workspaceMode='vault';comicPageId=null;comicEditMode=false;comicPanel='original';readerPositions={};
  cloudEpoch++;cloudAbort.abort();cloudAbort=new AbortController();resetAssetJobs();cloudAssets=new WeakMap();cloudPlans=new WeakMap();cloudLoads=new Map();cloudRefs=new Map();persistedPaths=new Set();deletedPaths=new Set();legacyMissing=0;
 }
 async function loadCloud({allowMigration=true}={}){
@@ -569,7 +570,19 @@ function getNode(path){
  for(const id of path){node=list.find(c=>c.id===id);if(!node)return null;list=node.children}
  return node
 }
-function getCards(path){return path.length?(getNode(path)?.children||[]):characters}
+const CHAPTER_GROUP_PREFIX='chapter:';
+function chapterIdForGroup(group){return typeof group==='string'&&group.startsWith(CHAPTER_GROUP_PREFIX)?group.slice(CHAPTER_GROUP_PREFIX.length):null}
+function chapterIdsOf(card){const valid=new Set(comics.map(p=>p.id));return [...new Set(Array.isArray(card?.chapterIds)?card.chapterIds.filter(id=>valid.has(id)):[])]}
+function chapterIdsForGroup(group){const id=chapterIdForGroup(group);return id&&projectById(id)?[id]:[]}
+function rootChapterMembership(card,group,inherited=[]){return {...card,chapterIds:group==='unassigned'?[]:[...new Set([...chapterIdsOf(card),...inherited,...chapterIdsForGroup(group)])]}}
+function rootMatchesGroup(card,group=characterGroup){if(group==='unassigned')return !chapterIdsOf(card).length;const id=chapterIdForGroup(group);return !id||chapterIdsOf(card).includes(id)}
+function getCards(path,group=characterGroup){return path.length?(getNode(path)?.children||[]):characters.filter(card=>rootMatchesGroup(card,group))}
+function characterGroupName(group){if(group==='unassigned')return 'Unassigned';const id=chapterIdForGroup(group);return id?(projectById(id)?.title||'All Characters'):'All Characters'}
+function openCharacterGroup(group){characterGroup=group;activePath=[];selectedCard=null;render();window.scrollTo(0,0)}
+function removeChapterMembership(card,id){
+ const children=card.children.map(child=>removeChapterMembership(child,id)),changed=children.some((c,i)=>c!==card.children[i]),assigned=Array.isArray(card.chapterIds)&&card.chapterIds.includes(id);
+ return assigned||changed?{...card,children,...(assigned?{chapterIds:card.chapterIds.filter(x=>x!==id)}:{})}:card
+}
 function transformNode(node,path,index,fn){
  if(index===path.length)return fn(node);
  let found=false;
@@ -602,14 +615,15 @@ function openCardContents(path,frame){
  // outline instead of movement.
  frame.classList.remove('empty-card-shake');void frame.offsetWidth;frame.classList.add('empty-card-shake')
 }
-function closeSheet(){if(!activePath.length)return;activePath=activePath.slice(0,-1);render();window.scrollTo(0,0)}
+function closeSheet(){if(activePath.length)activePath=activePath.slice(0,-1);else if(characterGroup!==null)characterGroup=null;else return;selectedCard=null;render();window.scrollTo(0,0)}
 function render(){
  if(!cloudLoaded){app.replaceChildren();return}
  if(readerCleanup)readerCleanup();readerCleanup=null;if(reorderSession)abortReorder();clearInsertionMarker();clearDragHighlight();
  while(activePath.length&&!getNode(activePath))activePath.pop();
+ if(chapterIdForGroup(characterGroup)&&!projectById(chapterIdForGroup(characterGroup)))characterGroup='all';
  if(!editor.open&&!imageViewer.open)releaseUrls();
  clipboardCards.clear();historyControls=null;titleContrastJobs.length=0;app.replaceChildren();app.classList.toggle('comic-workspace-shell',workspaceMode==='comic');
- if(workspaceMode==='vault')renderGrid(activePath);else if(workspaceMode==='comics')renderComicLibrary();else renderComic();
+ if(workspaceMode==='vault'){if(characterGroup===null&&!activePath.length)renderCharacterLibrary();else renderGrid(activePath)}else if(workspaceMode==='comics')renderComicLibrary();else renderComic();
  renderSidebar();pruneAssetJobs();scheduleViewSave()
 }
 function toolbar(left,...right){const bar=create('div','toolbar'),actions=create('div','toolbar-actions'),nav=create('div','toolbar-left');nav.append(makeButton('panelLeft','Toggle sidebar','circle sidebar-toggle',toggleSidebar));if(left)nav.append(left);bar.append(nav);if(canEdit()){
@@ -708,7 +722,7 @@ function makeCard(node,path){
   const preview=makeButton('image','Open contents','image-open-area',openContents);preview.replaceChildren();
   const img=create('img');titleImage=img;durableImageSource(img,blob);img.alt=label||node.title;img.draggable=false;
   // Full card drag still reorders. Option/Alt drag transfers the one image.
-  if(canEdit())img.title='Drag to reorder. Option/Alt-drag to move image.';
+  if(canEdit())img.title='Drag to card center to nest, or edge to reorder. Option/Alt-drag moves only the image.';
   const resetImageDrag=()=>{img.draggable=false;img.classList.remove('image-transfer')};
   img.addEventListener('pointerdown',event=>{
    const transfer=canEdit()&&event.altKey&&event.pointerType!=='touch';
@@ -728,7 +742,7 @@ function makeCard(node,path){
  addCardTitle(frame,node.title,label,titleImage);
  frame.append(makeButton('trash','Delete card','circle small card-delete danger',()=>askDelete(path)));
  pill.addEventListener('click',()=>{if(blob)copyImage(blob,pill);else if(textValue(node))copyText(textValue(node),pill)});
- const actions=create('div','card-actions'),grip=makeButton('grip','Drag to reorder card','circle small grab-handle');wireReorderGrip(grip,card);wireReorderGrip(card,card,{surface:true});
+ const actions=create('div','card-actions'),grip=makeButton('grip','Drag to reorder or move card into contents','circle small grab-handle');wireReorderGrip(grip,card);wireReorderGrip(card,card,{surface:true});
  const hasContents=node.children.length>0;
  actions.append(grip,makeButton('imagePlus','Add images to card','circle small',()=>pick({kind:'card',path:[...path]})));
  if(canEdit()){
@@ -748,17 +762,40 @@ function makeCard(node,path){
  }
  card.append(frame,transfer,actions);return card
 }
+function renderCharacterLibrary(){
+ app.setAttribute('aria-label','Character Library');
+ app.append(toolbar(null,makeButton('plus','Add character','circle',()=>showEditor(null,[])),downloadAllButton(()=>characters.map(characterDownloadFile),'Character Library',characters.length)));
+ const heading=create('div','library-heading');heading.textContent='Character Library';app.append(heading);
+ const grid=create('div','gallery character-library-grid');
+ const groups=[{key:'all',title:'All Characters',symbol:'cards'},...comics.map(p=>({key:CHAPTER_GROUP_PREFIX+p.id,title:p.title,symbol:'folder'})),{key:'unassigned',title:'Unassigned',symbol:'folder'}];
+ for(const group of groups){
+  const card=create('article','vault-card character-group-card'),frame=makeButton(group.symbol,'Open '+group.title,'card-frame character-group-frame',()=>openCharacterGroup(group.key));
+  card.dataset.characterGroup=group.key;frame.replaceChildren();
+  const mark=create('span','character-group-symbol');mark.innerHTML=icon(group.symbol);
+  const title=create('span','character-group-name');title.textContent=group.title;
+  const count=create('span','character-group-count'),n=getCards([],group.key).length;count.textContent=n+(n===1?' character':' characters');
+  frame.append(mark,title,count);card.append(frame);grid.append(card)
+ }
+ app.append(grid)
+}
 function renderGrid(path){
- app.setAttribute('aria-label',path.length?'Card sheet':'Character gallery');
+ app.setAttribute('aria-label',path.length?'Card sheet':'Character Library');
  const items=getCards(path),parent=[...path],plus=makeButton('plus','Add card','circle',()=>showEditor(null,parent));
- const back=path.length?makeButton('back','Back one level','circle',closeSheet):null;
+ const back=path.length||characterGroup!==null?makeButton('back','Back one level','circle',closeSheet):null;
+ if(path.length&&back){back.dataset.vaultBackDrop='true';back.title='Back — drag a card here to move it up one level'}
  const copyAll=makeButton('copyAll','Copy all images','circle copy-all-images',()=>copyAllImages(items.map(c=>c.images[0]).filter(Boolean),copyAll));copyAll.title='Copy all images on this page';copyAll.disabled=!items.some(c=>c.images.length);
- const downloadAll=downloadAllButton(()=>items.map(characterDownloadFile),path.length?(getNode(path)?.title||getNode(path)?.imageLabels[0]||'Card contents'):'Characters',items.length);
- app.append(toolbar(back,...(items.length?[plus]:[]),copyAll,downloadAll));
+ const title=path.length?(getNode(path)?.title||getNode(path)?.imageLabels[0]||'Card contents'):characterGroupName(characterGroup);
+ const downloadAll=downloadAllButton(()=>items.map(characterDownloadFile),title,items.length);
+ const bar=toolbar(back,...(items.length?[plus]:[]),copyAll,downloadAll);bar.classList.add('character-toolbar');app.append(bar);
+ if(!path.length){const heading=create('div','library-heading');heading.textContent=title;app.append(heading)}
  if(!items.length){const empty=create('div','empty');empty.append(makeButton('plus','Add card','circle large',()=>showEditor(null,parent)));app.append(empty);return}
- const grid=create('div','gallery');grid._orderScope={path:parent};
+ const grid=create('div','gallery');grid._orderScope={path:parent,group:characterGroup};
  for(const node of items)grid.append(makeCard(node,[...parent,node.id]));
  app.append(grid)
+}
+function reorderVisibleRoots(roots,keys){
+ const visible=new Set(keys),ordered=orderByKeys(roots.filter(c=>visible.has(c.id)),keys,c=>c.id);let i=0;
+ return orderedRoots(roots.map(c=>visible.has(c.id)?ordered[i++]:c))
 }
 function saveOrder(grid){
  const scope=grid._orderScope,keys=Array.from(grid.children,node=>node.dataset.cardKey);if(!scope)return;
@@ -766,7 +803,7 @@ function saveOrder(grid){
  const parentPath=[...scope.path];
  queue(async()=>{
   if(!parentPath.length){
-   const sorted=orderByKeys(characters,keys,c=>c.id),records=sorted.map((c,i)=>({...c,galleryOrder:i}));await persistVaultTree(records)
+   await persistVaultTree(reorderVisibleRoots(characters,keys))
   }else await updateNode(parentPath,c=>({...c,children:orderByKeys(c.children,keys,child=>child.id)}));
   if(!grid.isConnected&&pathKey(activePath)===pathKey(parentPath))render()
  }).catch(()=>{render();feedback(false)})
@@ -840,9 +877,9 @@ function cleanReorder(session){
  if(session.scrollFrame)cancelAnimationFrame(session.scrollFrame);
  if(session.finishTimer)clearTimeout(session.finishTimer);
  if(session.liftFrame)cancelAnimationFrame(session.liftFrame);
- clearInsertionMarker();session.ghost?.remove();
+ clearInsertionMarker();clearNestHighlight(session);session.ghost?.remove();
  session.card.classList.remove('reorder-placeholder');
- document.body.classList.remove('reordering');
+ document.body.classList.remove('reordering','vault-nesting-drag');
  try{if(session.capture?.hasPointerCapture?.(session.pointerId))session.capture.releasePointerCapture(session.pointerId)}catch{}
  if(reorderSession===session)reorderSession=null
 }
@@ -866,7 +903,7 @@ function wireReorderGrip(handle,card,{surface=false,tab=false}={}){
   }
   if(reorderSession?.landing)cleanReorder(reorderSession);
   if(reorderSession||draggedImage)return;
-  const grid=card.parentNode;if(!grid||grid.children.length<2)return;
+  const grid=card.parentNode;if(!grid||(grid.children.length<2&&!(card._dropTarget&&grid._orderScope?.path?.length)))return;
   if(!surface&&!tab){e.preventDefault();e.stopPropagation();handle.focus({preventScroll:true})}else if(surface)e.preventDefault();
   clearDragHighlight();
   const rect=card.getBoundingClientRect();
@@ -902,13 +939,39 @@ function beginLift(session){
  clone.removeAttribute('data-drop-target');clone.removeAttribute('data-card-key');clone.style.width='100%';clone.style.height=session.height+'px';clone.draggable=false;
  ghost.style.width=session.width+'px';ghost.append(clone);document.body.append(ghost);session.ghost=ghost;
  ghostPosition(session,session.x-session.offsetX,session.y-session.offsetY);
- session.card.classList.add('reorder-placeholder');document.body.classList.add('reordering');
+ session.card.classList.add('reorder-placeholder');document.body.classList.add('reordering');if(session.card._dropTarget)document.body.classList.add('vault-nesting-drag');
  // Delay the lifted class until the base position is painted, for a visible pickup.
  session.liftFrame=requestAnimationFrame(()=>{if(reorderSession===session&&!session.landing){ghost.getBoundingClientRect();ghost.classList.add('lifted')}});
  session.scrollFrame=requestAnimationFrame(()=>scrollDuringReorder(session))
 }
+function clearNestHighlight(session){
+ const previous=session.nestDrop?.element;if(previous){previous.classList.remove('nest-drop-target','back-drop-target');delete previous.dataset.nestMessage}
+ session.nestDrop=null
+}
+function pointInRect(x,y,r){return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom}
+function findNestDrop(session){
+ const source=session.card._dropTarget?.path,scope=session.grid._orderScope;
+ if(!source||!scope?.path)return null;
+ const {x,y}=session,back=app.querySelector('[data-vault-back-drop]');
+ if(scope.path.length&&back&&pointInRect(x,y,back.getBoundingClientRect()))return {element:back,parent:scope.path.slice(0,-1),kind:'back'};
+ const hit=document.elementFromPoint?.(x,y)?.closest?.('.character-card[data-drop-target]');
+ for(const card of session.grid.children){
+  if(card===session.card||!card._dropTarget||hit!==card)continue;
+  const frame=card.querySelector('.card-frame');if(!frame)continue;
+  const r=frame.getBoundingClientRect(),insetX=Math.min(30,r.width*.18),insetY=Math.min(35,r.height*.14);
+  if(x>r.left+insetX&&x<r.right-insetX&&y>r.top+insetY&&y<r.bottom-insetY)return {element:card,parent:card._dropTarget.path,kind:'inside'}
+ }
+ return null
+}
 function updateReorder(session){
  ghostPosition(session,session.x-session.offsetX,session.y-session.offsetY);
+ const nest=findNestDrop(session);
+ if(nest?.element!==session.nestDrop?.element){
+  clearNestHighlight(session);
+  if(nest){session.nestDrop=nest;nest.element.classList.add(nest.kind==='back'?'back-drop-target':'nest-drop-target');nest.element.dataset.nestMessage=nest.kind==='back'?'Move up one level':'Move into contents'}
+ }
+ session.ghost.classList.toggle('nest-ready',!!session.nestDrop);
+ if(session.nestDrop){session.destination=null;clearInsertionMarker();return}
  session.destination=insertionSlot(session.grid,session.card,session.x,session.y,{horizontal:session.tab?true:session.grid._orderScope?.sidebar?false:null,minSlot:minimumInsertion(session.grid)});
  paintInsertion(session.destination)
 }
@@ -931,6 +994,7 @@ function onReorderUp(e){
  const session=reorderSession;if(!session||session.landing||e.pointerId!==session.pointerId)return;
  if(!session.lifted){cleanReorder(session);return}
  e.preventDefault();session.card._dragClickUntil=Date.now()+350;session.x=e.clientX;session.y=e.clientY;updateReorder(session);
+ if(session.nestDrop){const drop=session.nestDrop,source=[...session.card._dropTarget.path],group=session.grid._orderScope.group;cleanReorder(session);void moveVaultCard(source,[...drop.parent],{back:drop.kind==='back',group});return}
  clearInsertionMarker();if(session.destination)moveCardTo(session.grid,session.card,session.destination.index);
  session.landing=true;if(session.scrollFrame)cancelAnimationFrame(session.scrollFrame);if(session.liftFrame)cancelAnimationFrame(session.liftFrame);
  const target=session.card.getBoundingClientRect();session.ghost.classList.add('landing');ghostPosition(session,target.left,target.top);
@@ -953,12 +1017,13 @@ async function collectImages(files,sourceLabels=[]){
 function addImages(files,target,sourceLabels=[]){
  if(!files.length||!target)return;
  if(target.kind==='editor'){addEditorImages(files,sourceLabels);return}
+ const group=target.group??characterGroup??'all';
  queue(async()=>{
   const {images,labels,invalid}=await collectImages(files,sourceLabels);
   if(!images.length){feedback(false);return}
   if(target.kind==='background'){
-   const parent=target.path,added=images.map((image,i)=>parent.length?newCard([image],[labels[i]]):{...rootCard([image],[labels[i]]),createdAt:Date.now()+i});
-   await appendCards(parent,added)
+   const parent=target.path,added=images.map((image,i)=>parent.length?newCard([image],[labels[i]]):{...rootCard([image],[labels[i]],'','',group),createdAt:Date.now()+i});
+   await appendCards(parent,added);if(!parent.length&&characterGroup===null){characterGroup=group;activePath=[]}
   }else if(target.kind==='card'){
    await updateNode(target.path,c=>attachImages(c,images,labels))
   }
@@ -969,10 +1034,15 @@ input.addEventListener('change',()=>{const files=Array.from(input.files||[]),tar
 q('editorPhotoInput').addEventListener('change',()=>{const field=q('editorPhotoInput'),files=Array.from(field.files||[]);field.value='';addEditorImages(files,[])});
 function showEditor(path=null,parentPath=activePath){
  if(!canEdit())return;const node=path?getNode(path):null;if((path&&!node)||(!path&&parentPath.length&&!getNode(parentPath)))return;
- editTarget={path:path?[...path]:null,parentPath:[...parentPath]};draftVersion++;
+ editTarget={path:path?[...path]:null,parentPath:[...parentPath],group:characterGroup??'all',chapterIds:new Set(path?chapterIdsOf(node):chapterIdsForGroup(characterGroup))};draftVersion++;
+ renderChapterAssignments(!path?!parentPath.length:path.length===1);
  editDraft=node?node.images.slice(0,1).map((blob,i)=>({blob,label:node.imageLabels[i]||'',added:false})):[];
  q('blockTitle').value=node?.title||'';q('blockText').value=node?.text||'';q('saveEditor').disabled=false;
  renderEditorImages();editor.showModal();q('blockTitle').focus()
+}
+function renderChapterAssignments(isRoot){
+ const field=q('editorChapters'),list=q('editorChapterOptions');field.hidden=!isRoot||!comics.length;list.replaceChildren();if(field.hidden)return;
+ for(const project of comics){const label=create('label','chapter-assignment'),check=create('input');check.type='checkbox';check.checked=editTarget.chapterIds.has(project.id);check.addEventListener('change',()=>{if(check.checked)editTarget.chapterIds.add(project.id);else editTarget.chapterIds.delete(project.id)});const title=create('span');title.textContent=project.title;label.append(check,title);list.append(label)}
 }
 function renderEditorImages(){
  const list=q('editorImages');list.replaceChildren();
@@ -1001,10 +1071,10 @@ q('editorForm').addEventListener('submit',e=>{
  const images=draft.slice(0,1).map(i=>i.blob),labels=draft.slice(0,1).map(i=>i.label);q('saveEditor').disabled=true;
  queue(async()=>{
   if(d.path){
-   await updateNode(d.path,c=>({...c,title,text,images,imageLabels:labels}))
+   await updateNode(d.path,c=>({...c,title,text,images,imageLabels:labels,...(d.path.length===1?{chapterIds:[...d.chapterIds]}:{})}))
   }else{
-   const card=d.parentPath.length?newCard(images,labels,title,text):rootCard(images,labels,title,text);
-   await appendCards(d.parentPath,[card])
+   const card=d.parentPath.length?newCard(images,labels,title,text):{...rootCard(images,labels,title,text,d.group),chapterIds:[...d.chapterIds]};
+   await appendCards(d.parentPath,[card]);if(!d.parentPath.length&&characterGroup===null)characterGroup=d.group
   }
   editor.close();render();feedback(true)
  }).catch(()=>feedback(false)).finally(()=>q('saveEditor').disabled=false)
@@ -1142,6 +1212,12 @@ function treeAppend(roots,parent,card){
  return parent.length?treeChange(roots,parent,c=>({...c,children:[...c.children,card]})):[...roots,card]
 }
 function orderedRoots(roots){return roots.map((c,i)=>c.galleryOrder===i?c:{...c,galleryOrder:i})}
+function moveVaultCard(source,parent,{back=false,group=characterGroup}={}){
+ return queue(async()=>{if(pathKey(source.slice(0,-1))===pathKey(parent))return;
+  const result=pasteVaultCard({cut:true,source:{kind:'character',path:source}},parent,null,group);
+  await persistVaultTree(result.next);if(back)activePath=[...parent];selectedCard=result.selection;render();if(back)window.scrollTo(0,0);feedback(true)
+ }).catch(error=>{console.warn('Move card:',error);render();feedback(false)})
+}
 function moveVaultImage(source,target){
  if(!source.path||source.key===pathKey(target.path))return;
  queue(async()=>{
@@ -1224,8 +1300,8 @@ function orderedChapters(items){return items.map((p,i)=>({...p,galleryOrder:i}))
 function setSidebar(open){sidebarOpen=open;document.body.classList.toggle('sidebar-open',open);drawer.hidden=!open;q('sidebarScrim').hidden=!open;renderSidebar()}
 function toggleSidebar(){setSidebar(!sidebarOpen)}
 function renderSidebar(){
- drawer.replaceChildren();pruneAssetJobs();const top=create('div','sidebar-top');const label=create('strong');label.textContent='Vault';top.append(label,makeButton('x','Close sidebar','circle small',()=>setSidebar(false)));drawer.append(top);
- const vault=makeButton('cards','Character vault','drawer-nav',()=>{workspaceMode='vault';setSidebar(false);render()});vault.append(document.createTextNode('Characters'));
+ drawer.replaceChildren();pruneAssetJobs();const top=create('div','sidebar-top');const label=create('strong');label.textContent='Library';top.append(label,makeButton('x','Close sidebar','circle small',()=>setSidebar(false)));drawer.append(top);
+ const vault=makeButton('cards','Character Library','drawer-nav',()=>{workspaceMode='vault';characterGroup=null;activePath=[];setSidebar(false);render();window.scrollTo(0,0)});vault.append(document.createTextNode('Character Library'));
  const library=makeButton('book','Comic library','drawer-nav',()=>{workspaceMode='comics';activeComicId=null;setSidebar(false);render()});library.append(document.createTextNode('Comic library'));
  vault.classList.toggle('selected',workspaceMode==='vault');library.classList.toggle('selected',workspaceMode!=='vault');drawer.append(vault,library);
  const line=create('div','drawer-divider');drawer.append(line);
@@ -1423,7 +1499,8 @@ async function removeComicTarget(target){
  if(target.kind==='chapter'){
   // Only this chapter and its private notebook are removed.
   const key=sharedNoteKey(target.projectId);clearTimeout(noteTimers.get(key));noteTimers.delete(key);noteDrafts.delete(key);
-  await commitComicCollection(orderedChapters(comics.filter(p=>p.id!==target.projectId)));
+  const nextComics=orderedChapters(comics.filter(p=>p.id!==target.projectId)),nextCharacters=characters.map(c=>removeChapterMembership(c,target.projectId));
+   await saveMutation(nextCharacters,nextComics);characters=nextCharacters;comics=nextComics;
   if(activeComicId===target.projectId){activeComicId=null;comicPageId=null;workspaceMode='comics'}
  }else if(target.kind==='section'){
   await updateComic(target.projectId,p=>{const sectionTitles={...p.sectionTitles};delete sectionTitles[target.panel];
@@ -1680,7 +1757,8 @@ window.addEventListener('dragover',e=>{
   const card=comicTargetCard(e);clearDragHighlight();if(card){dropHighlight=card;card.classList.add('drop-target')}else document.body.classList.add('dragging-background');
   e.dataTransfer.dropEffect=draggedImage?'none':'copy';return
  }
- const card=targetCard(e);
+ const card=targetCard(e),groupCard=characterGroup===null&&!activePath.length?e.target?.closest?.('[data-character-group]'):null;
+ if(groupCard){clearDragHighlight();dropHighlight=groupCard;groupCard.classList.add('drop-target');e.dataTransfer.dropEffect=draggedImage?'none':'copy';return}
  if(card&&draggedImage&&pathKey(card._dropTarget.path)===draggedImage.key){e.dataTransfer.dropEffect='none';clearDragHighlight();return}
  e.dataTransfer.dropEffect=draggedImage?'move':'copy';
  if(card!==dropHighlight){clearDragHighlight();dropHighlight=card;if(card)card.classList.add('drop-target')}
@@ -1696,7 +1774,7 @@ window.addEventListener('drop',e=>{
  if(source){if(!comicTarget)moveVaultImage(source,card?card._dropTarget:{kind:'background',path:[...activePath]});return}
  if(comicTarget){requestComicImport(files,comicTarget);return}
  const pdfs=files.filter(isPdf),images=files.filter(file=>!isPdf(file));
- if(images.length)addImages(images,card?card._dropTarget:{kind:'background',path:[...activePath]});
+ if(images.length)addImages(images,card?card._dropTarget:{kind:'background',path:[...activePath],group:e.target?.closest?.('[data-character-group]')?.dataset.characterGroup??characterGroup??'all'});
  if(pdfs.length)requestComicImport(pdfs,{kind:'library'})
 });
 window.addEventListener('dragend',()=>{draggedImage=null;clearDragHighlight()});
@@ -1721,7 +1799,7 @@ function wireClipboardCard(card,target){
 }
 function selectionInView(){
  const t=selectedCard;if(!t)return null;
- if(t.kind==='character')return workspaceMode==='vault'&&pathKey(t.path.slice(0,-1))===pathKey(activePath)&&getNode(t.path)?t:null;
+ if(t.kind==='character')return workspaceMode==='vault'&&(characterGroup!==null||activePath.length)&&pathKey(t.path.slice(0,-1))===pathKey(activePath)&&getNode(t.path)&&rootMatchesGroup(getNode([t.path[0]]))?t:null;
  if(t.kind==='chapter')return (workspaceMode==='comics'||sidebarOpen)&&projectById(t.projectId)?t:null;
  if(t.kind==='page')return workspaceMode==='comic'&&activeComicId===t.projectId&&comicPanel===t.panel&&comicEditMode&&!comicPageId&&projectById(t.projectId)?.panels[t.panel]?.some(p=>p.id===t.pageId)?t:null;
  return null
@@ -1760,12 +1838,13 @@ function insertAfter(items,item,afterId){
  const index=afterId?items.findIndex(x=>x.id===afterId):-1;
  return index<0?[...items,item]:[...items.slice(0,index+1),item,...items.slice(index+1)]
 }
-function pasteVaultCard(clip,parent,afterId){
+function pasteVaultCard(clip,parent,afterId,group=characterGroup){
  const original=clip.cut?getNode(clip.source.path):clip.record;if(!original)throw Error('Card unavailable');
  if(clip.cut&&parent.length>=clip.source.path.length&&clip.source.path.every((id,i)=>id===parent[i]))throw Error('Cannot move a card inside itself');
  let next=characters;
  if(clip.cut)next=treeRemove(next,clip.source.path);
- const card=characterCardForParent(clip.cut?original:cloneCharacterCard(original),parent);
+ let card=characterCardForParent(clip.cut?original:cloneCharacterCard(original),parent);
+ if(!parent.length)card=rootChapterMembership(card,group,clip.source.path.length>1?chapterIdsOf(getNode([clip.source.path[0]])):[]);
  if(parent.length)next=treeChange(next,parent,p=>({...p,children:insertAfter(p.children,card,afterId)}));
  else next=insertAfter(next,card,afterId);
  return {next:orderedRoots(next),selection:{kind:'character',path:[...parent,card.id]}}
@@ -1785,13 +1864,13 @@ function pasteComicPage(clip,target,afterId){
  return {next,selection:{kind:'page',projectId:target.projectId,panel:target.panel,pageId:page.id}}
 }
 function pasteStoredCard(clip){
- const selected=selectionInView(),mode=sidebarOpen&&clip.source.kind==='chapter'?'comics':workspaceMode,parent=[...activePath],projectId=activeComicId,panel=comicPanel;
+ const selected=selectionInView(),mode=sidebarOpen&&clip.source.kind==='chapter'?'comics':workspaceMode,parent=[...activePath],group=characterGroup??'all',projectId=activeComicId,panel=comicPanel;
  return queue(async()=>{
   if(clip.cut&&cardClipboard!==clip)return;
   let result;
   if(clip.source.kind==='character'&&mode==='vault'){
    if(clip.cut&&pathKey(clip.source.path.slice(0,-1))===pathKey(parent)&&selected&&cardSelectionKey(selected)===cardSelectionKey(clip.source))return;
-   result=pasteVaultCard(clip,parent,selected?.kind==='character'?selected.path.at(-1):null);await persistVaultTree(result.next);
+   result=pasteVaultCard(clip,parent,selected?.kind==='character'?selected.path.at(-1):null,group);await persistVaultTree(result.next);if(characterGroup===null&&!parent.length)characterGroup=group;
   }else if(clip.source.kind==='chapter'&&mode==='comics'){
    if(clip.cut&&selected&&cardSelectionKey(selected)===cardSelectionKey(clip.source))return;
    result=pasteComicChapter(clip,selected?.kind==='chapter'?selected.projectId:null);await commitComicCollection(result.next)
@@ -1818,7 +1897,7 @@ function pasteExternal(e){
  }
  if(!plain.trim()||modalOpen())return;
  if(workspaceMode==='vault'){
-  const parent=[...activePath];e.preventDefault();queue(async()=>{await appendCards(parent,[parent.length?newCard([],[],'',plain):rootCard([],[],'',plain)]);render();feedback(true)}).catch(()=>feedback(false))
+  const parent=[...activePath],group=characterGroup??'all';e.preventDefault();queue(async()=>{await appendCards(parent,[parent.length?newCard([],[],'',plain):rootCard([],[],'',plain,group)]);if(characterGroup===null&&!parent.length)characterGroup=group;render();feedback(true)}).catch(()=>feedback(false))
  }else if(workspaceMode==='comic'){
   const id=activeComicId,key=comicPanel;e.preventDefault();queue(async()=>{await updateComic(id,p=>({...p,sectionTitles:{...p.sectionTitles,[key]:sectionTaken(p,key)?sectionTitle(p,key):PANEL_NAMES[key]},panels:{...p.panels,[key]:[...p.panels[key],pageFromText('',plain)]}}));render();feedback(true)}).catch(()=>feedback(false))
  }
@@ -1851,7 +1930,7 @@ window.addEventListener('keydown',e=>{
  if(imageViewer.open){e.preventDefault();imageViewer.close();return}
  if(editor.open||comicEditor.open||categoryDialog.open||confirm.open)return;
  if(sidebarOpen){setSidebar(false);return}
- if(workspaceMode==='vault'&&activePath.length)closeSheet();
+ if(workspaceMode==='vault'&&(activePath.length||characterGroup!==null))closeSheet();
  else if(workspaceMode==='comic'){if(comicPageId){comicPageId=null;render()}else goComicLibrary()}
 });
 for(const [id,name] of Object.entries({titleIcon:'title',bodyIcon:'body',cancelEditor:'x',saveEditor:'check',comicTitleIcon:'title',comicTextIcon:'body',cancelComicEditor:'x',saveComicEditor:'check',confirmSymbol:'trash',cancelDelete:'x',confirmDelete:'check'}))q(id).innerHTML=icon(name);
@@ -1893,11 +1972,12 @@ function makeNotesPanel(p){
  aside.append(heading,field);return aside
 }
 function getViewState(){
- return {workspaceMode,activePath:[...activePath],activeComicId,comicPanel,comicEditMode,comicPageId,readerPositions:{...readerPositions}}
+ return {workspaceMode,activePath:[...activePath],characterGroup,activeComicId,comicPanel,comicEditMode,comicPageId,readerPositions:{...readerPositions}}
 }
 function applyViewState(state){
  if(!state||typeof state!=='object')return;
  if(Array.isArray(state.activePath))activePath=state.activePath.filter(x=>typeof x==='string');
+ if(state.characterGroup===null||typeof state.characterGroup==='string')characterGroup=state.characterGroup;else if(activePath.length)characterGroup='all';
  if(state.workspaceMode==='comic'&&projectById(state.activeComicId)){
   workspaceMode='comic';activeComicId=state.activeComicId;comicPanel=PANELS.includes(state.comicPanel)?state.comicPanel:'original';comicEditMode=!!state.comicEditMode;
   comicPageId=state.comicPageId||null
