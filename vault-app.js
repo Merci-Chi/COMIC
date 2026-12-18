@@ -83,7 +83,7 @@ let storageState='loading',storageIssue='',legacyMissing=0;
 function updateStorageStatus(state,issue=''){
  storageState=state;storageIssue=issue;
  for(const el of document.querySelectorAll?.('[data-storage-status]')||[]){
-  if(cloudRole==='editor'){el.dataset.state=state;el.title=issue||storageLabel(state)}
+  if(cloudRole==='editor'){el.dataset.state=state;el.title=['saved','loading'].includes(state)?'Lock':storageLabel(state)}
  }
 }
 function readBytes(blob){
@@ -144,11 +144,11 @@ function durableImageSource(img,blob){
   // Try an immediate byte-backed data URL once before reporting the failure.
   if(img.dataset.recoveryTried==='true'){showMissingImage(img);return}
   img.dataset.recoveryTried='true';
-  encodeBlob(blob).then(record=>{if(record.missing){showMissingImage(img);legacyMissing++;updateStorageStatus(storageState,'An older stored image is unreadable. Re-add the original image.');return}img.src='data:'+record.type+';base64,'+record.data}).catch(()=>showMissingImage(img))
+  encodeBlob(blob).then(record=>{if(record.missing){showMissingImage(img);legacyMissing++;return}img.src='data:'+record.type+';base64,'+record.data}).catch(()=>showMissingImage(img))
  })
 }
 function showMissingImage(img){
- img.classList.add('unavailable-image');img.alt='Image unavailable';
+ img.classList.add('unavailable-image');img.alt='';
  img.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 200"><rect width="160" height="200" fill="#282828"/><g fill="none" stroke="#777" stroke-width="2"><rect x="60" y="79" width="40" height="34" rx="4"/><path d="M60 105l11-11 8 8 8-10 13 13M54 74l52 45"/></g></svg>')
 }
 function hasBroken(value){if(value instanceof Blob)return brokenBlobs.has(value);if(Array.isArray(value))return value.some(hasBroken);if(value&&typeof value==='object')return Object.values(value).some(hasBroken);return false}
@@ -156,33 +156,35 @@ function hasBroken(value){if(value instanceof Blob)return brokenBlobs.has(value)
 const CLOUD_URL="https://wfxuxrvygyzonkflpwoq.supabase.co/functions/v1/comic-vault";
 const CLOUD_KEY="sb_publishable_e2h4t8AvCobzftt36UrDbw_NJGq8qlJ";
 const CLOUD_TAG='cv-cloud-asset-v1',CHUNK_SIZE=4*1024*1024;
+const ACCESS_KEY='comic-vault-access-v1';
+let accessGeneration=0,accessBusy=false;
+const revocations=new Set();
 let cloudRole=null,cloudToken=null,cloudRevision=0,cloudLoaded=false,cloudDirty=false,cloudConflict=false,cloudRetryTimer=0,cloudRetryDelay=1500;
 let cloudAssets=new WeakMap(),cloudPlans=new WeakMap(),cloudLoads=new Map(),persistedPaths=new Set(),deletedPaths=new Set();
 let cloudSlots=0,cloudWaiters=[];
 const accessDialog=q('accessDialog'),accessForm=q('accessForm'),accessMessage=q('accessMessage');
-function storageLabel(state){return state==='saved'?'Saved to cloud':state==='saving'?'Saving…':state==='loading'?'Loading…':state==='conflict'?'Newer cloud version — click to reload':'Not saved — click to retry'}
+function storageLabel(state){return state==='saved'?'Saved to cloud':state==='saving'?'Saving…':state==='loading'?'Loading…':'Not saved'}
 function canEdit(){return cloudRole==='editor'&&cloudLoaded}
 function setCloudStatus(state,message=''){updateStorageStatus(state,message)}
-function cloudError(error){return error?.message||String(error||'Unknown error')}
+function readAccessToken(){try{return localStorage.getItem(ACCESS_KEY)}catch{return null}}
+function rememberAccess(token){try{localStorage.setItem(ACCESS_KEY,token)}catch{}}
+function forgetAccess(token){try{if(!token||readAccessToken()===token)localStorage.removeItem(ACCESS_KEY)}catch{}}
+function passwordMessage(error){return error.status===401||error.status===400?'Incorrect password.':error.status===403?'Editor password required.':error.status===429?'Too many attempts. Try again later.':'Unable to connect. Try again.'}
 async function cloudApi(action,{method='GET',body,path,binary=false,token=cloudToken}={}){
  const url=new URL(CLOUD_URL);url.searchParams.set('action',action);if(path)url.searchParams.set('path',path);
  const headers={apikey:CLOUD_KEY};if(token)headers['x-comic-access']=token;
  if(body!==undefined)headers['Content-Type']=body instanceof Blob?'application/octet-stream':'application/json';
- const response=await fetch(url,{method,headers,body:body===undefined?undefined:body instanceof Blob?body:JSON.stringify(body),cache:'no-store',credentials:'omit'});
+ const response=await fetch(url,{method,headers,body:body===undefined?undefined:body instanceof Blob?body:JSON.stringify(body),cache:'no-store',credentials:'omit',keepalive:action==='lock'});
  if(!response.ok){let message='Cloud request failed ('+response.status+').';try{message=(await response.json()).error||message}catch{}const err=Error(message);err.status=response.status;throw err}
  return binary?response.blob():response.json()
 }
 function applyAccess(){document.body.classList.toggle('vault-locked',!cloudLoaded);document.body.classList.toggle('vault-viewer',cloudRole!=='editor');q('lockedHome').hidden=cloudLoaded}
-function openAccessDialog(message=''){accessMessage.textContent=message;q('accessPassword').value='';q('relockVault').hidden=!cloudLoaded;if(!accessDialog.open)accessDialog.showModal();q('accessPassword').focus()}
+function openAccessDialog(message=''){accessMessage.textContent=message;q('accessPassword').value='';if(!accessDialog.open)accessDialog.showModal();q('accessPassword').focus()}
 function accessButton(){
- const button=makeButton(cloudRole==='editor'?'unlock':'lock',cloudRole==='editor'?'Editing unlocked':'Unlock access','circle access-button');
+ const button=makeButton('unlock','Lock','circle access-button');
  button.dataset.storageStatus='';button.dataset.state=cloudRole==='editor'?storageState:'locked';
- button.title=cloudRole==='editor'?storageLabel(storageState):'Enter viewer or editor password';
- button.addEventListener('click',()=>{
-  if(cloudRole==='editor'&&cloudConflict){if(window.confirm('Reload the cloud version and discard unsaved edits in this tab?'))reloadCloud();return}
-  if(cloudRole==='editor'&&cloudDirty){flushAllNotes().then(()=>queue(()=>saveCloudState(characters,comics))).catch(()=>{});return}
-  openAccessDialog()
- });return button
+ button.title=cloudRole==='editor'&&['saving','unsaved','conflict'].includes(storageState)?storageLabel(storageState):'Lock';
+ button.addEventListener('click',lockVault);return button
 }
 async function cloudSlot(task){
  if(cloudSlots>=5)await new Promise(resolve=>cloudWaiters.push(resolve));else cloudSlots++;
@@ -200,9 +202,9 @@ function canonical(value){
  return value
 }
 async function uploadCloudBlob(blob){
- if(brokenBlobs.has(blob))return {__cvCloud:CLOUD_TAG,type:blob.type||'application/octet-stream',size:blob.size,missing:true,paths:[]};
  const cached=cloudAssets.get(blob);
  if(cached&&cached.paths.every(p=>!deletedPaths.has(p)))return cached;
+ if(brokenBlobs.has(blob))return {__cvCloud:CLOUD_TAG,type:blob.type||'application/octet-stream',size:blob.size,missing:true,paths:[]};
  let plan=cloudPlans.get(blob);
  if(!plan||plan.uid!=='shared'||plan.paths.some(p=>deletedPaths.has(p))){
   const count=Math.max(1,Math.ceil(blob.size/CHUNK_SIZE)),id=uid();
@@ -228,26 +230,26 @@ async function encodeCloud(value){
  if(value&&typeof value==='object')return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([k,v])=>[k,await encodeCloud(v)])));
  return value
 }
-async function loadCloudBlob(record){
+async function loadCloudBlob(record,token=cloudToken){
  if(record.missing){const b=new Blob([],{type:record.type});brokenBlobs.add(b);legacyMissing++;cloudAssets.set(b,record);return b}
  if(!Array.isArray(record.paths)||!record.paths.length||record.paths.some(p=>typeof p!=='string'||!p.startsWith('shared/')))throw Error('Invalid private asset reference');
  const key=record.paths[0];
  if(cloudLoads.has(key))return cloudLoads.get(key);
  const promise=(async()=>{
   // Every chunk is fetched using the signed-in user's access token.
-  const chunks=await Promise.all(record.paths.map(async path=>{
-   const data=await cloudSlot(()=>cloudApi('file',{path,binary:true}));if(!data)throw Error('File unavailable');return data
-  }));
+  let chunks;
+  try{chunks=await Promise.all(record.paths.map(path=>cloudSlot(()=>cloudApi('file',{path,binary:true,token}))))}
+  catch(error){if(error.status!==404)throw error;const b=new Blob([],{type:record.type});brokenBlobs.add(b);cloudAssets.set(b,record);legacyMissing++;return b}
   const blob=new Blob(chunks,{type:record.type||'application/octet-stream'});
   if(blob.size!==record.size)throw Error('Incomplete stored file');
   cloudAssets.set(blob,record);return blob
  })();
  cloudLoads.set(key,promise);try{return await promise}catch(error){cloudLoads.delete(key);throw error}
 }
-async function decodeCloud(value){
- if(value&&value.__cvCloud===CLOUD_TAG)return loadCloudBlob(value);
- if(Array.isArray(value))return Promise.all(value.map(decodeCloud));
- if(value&&typeof value==='object')return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([k,v])=>[k,await decodeCloud(v)])));
+async function decodeCloud(value,token=cloudToken){
+ if(value&&value.__cvCloud===CLOUD_TAG)return loadCloudBlob(value,token);
+ if(Array.isArray(value))return Promise.all(value.map(v=>decodeCloud(v,token)));
+ if(value&&typeof value==='object')return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([k,v])=>[k,await decodeCloud(v,token)])));
  return value
 }
 function scheduleCloudRetry(){
@@ -264,24 +266,27 @@ async function cleanupCloudAssets(previous,next){
 }
 async function saveCloudState(nextCharacters=characters,nextComics=comics){
  if(!canEdit())throw Error('Editor password required.');
+ const generation=accessGeneration,token=cloudToken;
  cloudDirty=true;
- if(cloudConflict){setCloudStatus('conflict','Another device saved newer changes. Reload the cloud copy before saving.');return false}
+ if(cloudConflict){setCloudStatus('conflict','Not saved');return false}
  clearTimeout(cloudRetryTimer);setCloudStatus('saving');
  try{
   const snapshot={characters:await encodeCloud(nextCharacters),comics:await encodeCloud(nextComics)};
+  if(generation!==accessGeneration||token!==cloudToken)return false;
   const expected=cloudRevision;
   try{
-   const saved=await cloudApi('save',{method:'PUT',body:{revision:expected,snapshot}});cloudRevision=saved.revision;
+   const saved=await cloudApi('save',{method:'PUT',body:{revision:expected,snapshot},token});if(generation!==accessGeneration)return false;cloudRevision=saved.revision;
   }catch(error){
+   if(generation!==accessGeneration)return false;
    if(error.status!==409)throw error;
-   const current=await cloudApi('state');
+   const current=await cloudApi('state',{token});if(generation!==accessGeneration)return false;
    if(JSON.stringify(canonical(current.snapshot))===JSON.stringify(canonical(snapshot)))cloudRevision=current.revision;
-   else{cloudConflict=true;setCloudStatus('conflict','A newer cloud revision exists. Your unsaved edits remain in this tab.');return false}
+   else{cloudConflict=true;setCloudStatus('conflict','Not saved');return false}
   }
   const previous=persistedPaths;persistedPaths=collectCloudPaths(snapshot);cloudDirty=false;cloudRetryDelay=1500;setCloudStatus('saved');
   // Only remove obsolete files after their references have been committed.
   await cleanupCloudAssets(previous,persistedPaths);return true
- }catch(error){console.warn('Cloud save:',error);setCloudStatus('unsaved','Cloud save failed: '+cloudError(error)+'. Keep this tab open.');if(error.status===401||error.status===403){openAccessDialog('Enter the editor password again to save your edits.')}else scheduleCloudRetry();return false}
+ }catch(error){if(generation!==accessGeneration)return false;console.warn('Cloud save:',error);setCloudStatus('unsaved','Not saved');if(error.status===401||error.status===403){openAccessDialog('Editor password required.')}else scheduleCloudRetry();return false}
 }
 async function persist(records,remove=false,storeName='characters'){
  const current=storeName==='characters'?characters:comics,map=new Map(current.map(c=>[c.id,c]));
@@ -317,7 +322,9 @@ function clearCloudMemory(){
  cloudAssets=new WeakMap();cloudPlans=new WeakMap();cloudLoads=new Map();persistedPaths=new Set();deletedPaths=new Set();legacyMissing=0;
 }
 async function loadCloud({allowMigration=true}={}){
- const row=await cloudApi('state'),raw=row.snapshot,restored=await decodeCloud(raw);
+ const token=cloudToken,generation=accessGeneration;
+ const row=await cloudApi('state',{token}),raw=row.snapshot,restored=await decodeCloud(raw,token);
+ if(token!==cloudToken||generation!==accessGeneration)throw Error('Session changed');
  characters=(restored.characters||[]).map(normalize).sort(gallerySort);comics=(restored.comics||[]).map(normalizeProject).sort(gallerySort);
  cloudRevision=row.revision;persistedPaths=collectCloudPaths(raw);cloudLoaded=true;
  if(canEdit()&&allowMigration&&!characters.length&&!comics.length&&cloudRevision===0){
@@ -329,42 +336,71 @@ async function loadCloud({allowMigration=true}={}){
   }
  }
  if(canEdit())await connectOldComics();
+ if(token!==cloudToken||generation!==accessGeneration)throw Error('Session changed');
  if(!cloudDirty)setCloudStatus('saved');applyAccess();render()
 }
+async function revokeSession(token){
+ if(!token)return;revocations.add(token);try{await cloudApi('lock',{method:'POST',token});revocations.delete(token)}catch(error){if(error.status===401)revocations.delete(token);else console.warn('Session revocation failed',error)}
+}
+function hideVault(){
+ accessGeneration++;clearCloudMemory();cloudToken=null;cloudRole=null;accessBusy=false;
+ for(const dialog of [editor,confirm,q('comicEditorDialog'),q('categoryDialog'),accessDialog])if(dialog?.open)dialog.close();
+ editTarget=null;editDraft=[];deletion=null;pickerTarget=null;draggedImage=null;visible.clear();
+ q('editorImages').replaceChildren();q('blockTitle').value='';q('blockText').value='';q('comicTitleInput').value='';q('comicTextInput').value='';q('accessPassword').value='';
+ setSidebar(false);app.replaceChildren();applyAccess();
+}
 async function unlockVault(password){
+ const generation=++accessGeneration,oldToken=cloudToken;
  const auth=await cloudApi('unlock',{method:'POST',body:{password},token:null});
+ if(generation!==accessGeneration){await revokeSession(auth.token);return}
  if(auth.role!=='editor'&&auth.role!=='viewer')throw Error('Invalid access response');
- if(cloudDirty&&auth.role!=='editor')throw Error('Enter the editor password to save your pending changes.');
+ if(cloudDirty&&auth.role!=='editor'){await revokeSession(auth.token);const error=Error('Editor password required.');error.status=403;throw error}
  if(cloudDirty&&auth.role==='editor'){
-  cloudRole='editor';cloudToken=auth.token;cloudLoaded=true;applyAccess();accessDialog.close();await queue(()=>saveCloudState(characters,comics));render();return
+  cloudRole='editor';cloudToken=auth.token;rememberAccess(auth.token);cloudLoaded=true;applyAccess();accessDialog.close();await queue(()=>saveCloudState(characters,comics));render();if(oldToken!==auth.token)void revokeSession(oldToken);return
  }
- const oldRole=cloudRole,oldToken=cloudToken,oldLoaded=cloudLoaded;
- // Do not show content until the server has returned a valid role and full snapshot.
- cloudRole=auth.role;cloudToken=auth.token;
- try{clearCloudMemory();await loadCloud();accessDialog.close()}
- catch(error){clearCloudMemory();cloudRole=null;cloudToken=null;app.replaceChildren();applyAccess();throw error}
+ clearCloudMemory();cloudRole=auth.role;cloudToken=auth.token;applyAccess();
+ try{await loadCloud();if(generation!==accessGeneration)return;rememberAccess(auth.token);accessDialog.close();if(oldToken!==auth.token)void revokeSession(oldToken)}
+ catch(error){if(generation===accessGeneration){forgetAccess(auth.token);hideVault();void revokeSession(auth.token);openAccessDialog(passwordMessage(error))}throw error}
+}
+async function restoreStoredAccess(){
+ const token=readAccessToken();if(!token||cloudLoaded||accessBusy)return;
+ const generation=++accessGeneration;accessBusy=true;cloudToken=token;
+ try{
+  const auth=await cloudApi('session',{token});if(generation!==accessGeneration)return;
+  if(!['editor','viewer'].includes(auth.role))throw Error('Invalid access response');
+  cloudRole=auth.role;await loadCloud({allowMigration:false});if(generation===accessGeneration&&accessDialog.open)accessDialog.close()
+ }catch(error){if(generation===accessGeneration){if(error.status===401||error.status===403)forgetAccess(token);hideVault()}}
+ finally{if(generation===accessGeneration)accessBusy=false}
 }
 async function reloadCloud(){
  if(!cloudToken)return;await pending;clearCloudMemory();applyAccess();
- try{await loadCloud({allowMigration:false})}catch(error){openAccessDialog(cloudError(error))}
+ try{await loadCloud({allowMigration:false})}catch(error){openAccessDialog(passwordMessage(error))}
 }
 async function lockVault(){
- if(canEdit()){await flushAllNotes();await pending;
-  if(cloudDirty&&!window.confirm('Cloud saving is incomplete. Lock and discard unsaved changes in this tab?'))return}
- clearCloudMemory();cloudToken=null;cloudRole=null;setSidebar(false);app.replaceChildren();if(accessDialog.open)accessDialog.close();applyAccess();
+ if(accessBusy)return;accessBusy=true;
+ try{
+  if(canEdit()){await flushAllNotes();await pending;
+   if(cloudDirty&&!window.confirm('Unsaved changes. Lock anyway?'))return}
+  const token=cloudToken;forgetAccess(token);hideVault();await revokeSession(token)
+ }finally{accessBusy=false}
 }
 accessForm.addEventListener('submit',async e=>{
- e.preventDefault();const password=q('accessPassword').value;q('accessPassword').value='';q('accessSubmit').disabled=true;accessMessage.textContent='Checking…';
- try{await unlockVault(password)}catch(error){accessMessage.textContent=cloudError(error);q('accessPassword').focus()}finally{q('accessSubmit').disabled=false}
+ e.preventDefault();if(accessBusy)return;accessBusy=true;const password=q('accessPassword').value;q('accessPassword').value='';q('accessSubmit').disabled=true;accessMessage.textContent='';
+ try{await unlockVault(password)}catch(error){accessMessage.textContent=passwordMessage(error);q('accessPassword').focus()}finally{accessBusy=false;q('accessSubmit').disabled=false}
 });
-q('accessCancel').addEventListener('click',()=>accessDialog.close());
-q('relockVault').addEventListener('click',lockVault);
-q('lockedButton').addEventListener('click',()=>openAccessDialog());
-window.addEventListener('online',()=>{if(canEdit()&&cloudDirty&&!cloudConflict)scheduleCloudRetry()});
+q('accessCancel').addEventListener('click',()=>{if(!accessBusy)accessDialog.close()});
+q('lockedButton').addEventListener('click',()=>{if(!accessBusy)openAccessDialog()});
+window.addEventListener('storage',event=>{
+ if(event.key!==ACCESS_KEY&&event.key!==null)return;
+ if(event.newValue===cloudToken&&cloudLoaded)return;
+ if(cloudToken||cloudLoaded){hideVault()}
+ if(event.newValue)void restoreStoredAccess();
+});
+window.addEventListener('online',()=>{for(const token of revocations)void revokeSession(token);if(canEdit()&&cloudDirty&&!cloudConflict)scheduleCloudRetry();else if(!cloudLoaded)void restoreStoredAccess()});
 window.addEventListener('beforeunload',event=>{if(cloudDirty||noteDrafts.size||(canEdit()&&busyCount>0)){event.preventDefault();event.returnValue=''}});
 function feedback(ok){const el=q('feedback');clearTimeout(feedbackTimer);el.innerHTML=icon(ok?'check':'alert');el.className='show'+(ok?'':' error');el.setAttribute('aria-label',ok?'Completed':'Unable to complete');feedbackTimer=setTimeout(()=>{el.className='';el.removeAttribute('aria-label')},1050)}
 function pillFeedback(pill,ok){if(!pill?.isConnected)return;clearTimeout(pill._timer);pill.classList.remove('copied','failed');pill.classList.add(ok?'copied':'failed');pill.innerHTML=icon(ok?'check':'alert');pill._timer=setTimeout(()=>{pill.classList.remove('copied','failed');pill.innerHTML=icon('copy')},900)}
-function queue(task){const result=pending.then(()=>ready).then(()=>{if(!canEdit())throw Error('Editor password required.');return task()});pending=result.catch(()=>{});return result}
+function queue(task){const generation=accessGeneration;const result=pending.then(()=>ready).then(()=>{if(generation!==accessGeneration||!canEdit())throw Error('Editor password required.');return task()});pending=result.catch(()=>{});return result}
 function getNode(path){
  let list=characters,node=null;
  for(const id of path){node=list.find(c=>c.id===id);if(!node)return null;list=node.children}
@@ -396,6 +432,7 @@ async function removeCard(path){
 function openSheet(path){if(!getNode(path))return;activePath=[...path];render();window.scrollTo(0,0)}
 function closeSheet(){if(!activePath.length)return;activePath=activePath.slice(0,-1);render();window.scrollTo(0,0)}
 function render(){
+ if(!cloudLoaded){app.replaceChildren();return}
  if(readerCleanup)readerCleanup();readerCleanup=null;if(reorderSession)abortReorder();clearNativeSort();if(panelDrag){panelDrag.tab.classList.remove('panel-dragging');panelDrag=null}clearInsertionMarker();clearDragHighlight();
  while(activePath.length&&!getNode(activePath))activePath.pop();
  if(!editor.open)releaseUrls();
@@ -963,7 +1000,7 @@ function renderPageBody(page,large=true){
   const image=create('img','reader-art');durableImageSource(image,page.preview||page.image);image.alt=page.title||'Page';image.loading='lazy';image.draggable=false;if(page.width&&page.height){image.width=Math.round(page.width);image.height=Math.round(page.height)}paper.append(image);
   if(page.pdf&&large){const row=create('div','reader-page-tools');row.append(makeButton('file','Open original PDF page','circle small',()=>openPdfBlob(page.pdf)));paper.append(row)}
  }else if(page.pdf){
-  const embed=create('object','reader-embed');embed.type='application/pdf';embed.data=objectUrl(page.pdf);paper.append(embed)
+  if(brokenBlobs.has(page.pdf)){const image=create('img','reader-art');showMissingImage(image);paper.append(image)}else{const embed=create('object','reader-embed');embed.type='application/pdf';embed.data=objectUrl(page.pdf);paper.append(embed)}
  }
  if(page.text||(!page.preview&&!page.image&&!page.pdf)){
   const manuscript=create('div','manuscript-paper');if(page.title){const title=create('h3');title.textContent=page.title;manuscript.append(title)}const body=create('div');body.textContent=page.text||'';manuscript.append(body);paper.append(manuscript)
@@ -983,7 +1020,7 @@ function renderComic(){
  for(const page of pages)grid.append(makeComicCard({record:page,preview:page.preview||page.image,title:page.title,text:page.text,scope:{kind:'page',projectId:p.id,panel:comicPanel,pageId:page.id},onOpen:()=>{comicPageId=page.id;render()},onAdd:()=>pickComic({kind:'panel',projectId:p.id,panel:comicPanel,afterId:comicPanel==='original'?null:page.id}),onEdit:()=>showComicEditor({kind:'page',projectId:p.id,panel:comicPanel,pageId:page.id}),onDelete:()=>askComicDelete({kind:'page',projectId:p.id,panel:comicPanel,pageId:page.id})}));
  renderEditingWorkspace(p,grid,pages)
 }
-function openPdfBlob(blob){const url=URL.createObjectURL(blob);const a=create('a');a.href=url;a.target='_blank';a.rel='noopener';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
+function openPdfBlob(blob){if(brokenBlobs.has(blob))return;const url=URL.createObjectURL(blob);const a=create('a');a.href=url;a.target='_blank';a.rel='noopener';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
 async function updateComic(id,fn){const p=projectById(id);if(!p)throw Error('Comic unavailable');const next=fn(p);await comicStore([next]);comics=comics.map(c=>c.id===id?next:c)}
 function reorderComics(grid,scope,keys){
  if(scope.comic==='pages'&&scope.panel==='original'){render();return}
@@ -1327,7 +1364,7 @@ function saveNoteEntry(key){
   await updateComic(entry.projectId,p=>({...p,notes:{...p.notes,[entry.panel]:entry.value}}));
   // updateComic retains the new note in memory even when the cloud write fails; automatic retries include it.
   if(noteDrafts.get(key)===entry)noteDrafts.delete(key)
- }).catch(error=>{console.warn(error);setCloudStatus('unsaved','Note not saved. Keep this window open.')})
+ }).catch(error=>{console.warn(error);setCloudStatus('unsaved','Not saved')})
 }
 async function flushAllNotes(){await Promise.all([...noteDrafts.keys()].map(saveNoteEntry))}
 function makeNotesPanel(p,panel){
@@ -1436,4 +1473,4 @@ function renderEditingWorkspace(p,grid,pages){
 }
 window.addEventListener('pagehide',()=>{saveViewState();if(canEdit())flushAllNotes()});
 document.addEventListener?.('visibilitychange',()=>{if(document.visibilityState==='hidden'){saveViewState();if(canEdit())flushAllNotes()}});
-ready=Promise.resolve();applyAccess();
+ready=Promise.resolve();applyAccess();void restoreStoredAccess();

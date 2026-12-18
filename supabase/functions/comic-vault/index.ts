@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.120.1";
 
 const table = "comic_vault_shared_state";
+const sessions = "comic_vault_device_sessions";
 const bucket = "comic-vault-shared-files";
 const storageTag = "cv-cloud-asset-v1";
 const maxChunk = 4 * 1024 * 1024;
@@ -40,25 +41,28 @@ async function signature(message: string, secrets: { editor: string; viewer: str
   return hex(await crypto.subtle.sign("HMAC", key, utf8.encode(message)));
 }
 async function mint(role: Role, secrets: { editor: string; viewer: string }) {
-  const expiry = Math.floor(Date.now() / 1000) + 12 * 3600;
-  const body = role + "." + expiry + "." + crypto.randomUUID();
-  return { token: body + "." + await signature(body, secrets), role, expires_at: expiry };
+  const token = "cv1." + hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
+  const { error } = await supabase.from(sessions).insert({
+    token_hash: await sha(token), role,
+    password_version: await signature("comic-vault-device-session-v1", secrets),
+  });
+  if (error) throw error;
+  return { token, role };
 }
 async function authorize(req: Request): Promise<Role | null> {
   const secrets = passwords(), token = req.headers.get("x-comic-access") || "";
-  if (!secrets || token.length > 220) return null;
-  const parts = token.split(".");
-  if (parts.length !== 4 || !["viewer", "editor"].includes(parts[0])) return null;
-  const expires = Number(parts[1]);
-  if (!Number.isSafeInteger(expires) || expires < Date.now() / 1000 || expires > Date.now() / 1000 + 12 * 3600 + 60) return null;
-  if (!equal(parts[3], await signature(parts.slice(0, 3).join("."), secrets))) return null;
-  return parts[0] as Role;
+  if (!secrets || !/^cv1\.[a-f0-9]{64}$/.test(token)) return null;
+  const { data, error } = await supabase.from(sessions).select("role,password_version").eq("token_hash", await sha(token)).maybeSingle();
+  if (error) throw error;
+  if (!data || !["viewer", "editor"].includes(data.role)) return null;
+  if (!equal(data.password_version, await signature("comic-vault-device-session-v1", secrets))) return null;
+  return data.role as Role;
 }
 async function unlock(req: Request) {
   const secrets = passwords();
-  if (!secrets) return json({ error: "Set two different passwords in Supabase Edge Function secrets." }, 503);
+  if (!secrets) return json({ error: "Unable to unlock. Try again." }, 503);
   const length = Number(req.headers.get("content-length") || 0);
-  if (length > 4096) return json({ error: "Invalid password." }, 400);
+  if (length > 4096) return json({ error: "Incorrect password." }, 400);
   const { password } = await req.json();
   if (typeof password !== "string" || !password || password.length > 1024) return json({ error: "Incorrect password." }, 401);
   const rawIp = req.headers.get("cf-connecting-ip") || req.headers.get("x-real-ip") || req.headers.get("x-forwarded-for")?.split(",")[0] || "unknown";
@@ -98,15 +102,25 @@ Deno.serve(async (req: Request) => {
   try {
     if (action === "unlock" && req.method === "POST") return await unlock(req);
     const role = await authorize(req);
-    if (!role) return json({ error: "Unlock the vault first." }, 401);
+    if (!role) return json({ error: "Password required." }, 401);
+    if (action === "session" && req.method === "GET") return json({ role });
+    if (action === "lock" && req.method === "POST") {
+      const { error } = await supabase.from(sessions).delete().eq("token_hash", await sha(req.headers.get("x-comic-access") || ""));
+      if (error) throw error;
+      return json({ ok: true });
+    }
     if (action === "state" && req.method === "GET") return json(await getState());
     if (action === "file" && req.method === "GET") {
       const path = url.searchParams.get("path");
       if (!validPath(path)) return json({ error: "Invalid file." }, 400);
       // Viewers can download only files referenced by the current published snapshot.
-      if (role === "viewer" && !referenced((await getState()).snapshot).has(path)) return json({ error: "File is not published." }, 404);
+      if (role === "viewer" && !referenced((await getState()).snapshot).has(path)) return json({ error: "Not found." }, 404);
       const { data, error } = await supabase.storage.from(bucket).download(path);
-      if (error || !data) return json({ error: "File unavailable." }, 404);
+      if (error || !data) {
+        const status = Number((error as { statusCode?: string; status?: number } | null)?.statusCode || (error as { status?: number } | null)?.status || 0);
+        if (!error || status === 404 || /not found|not_found|missing/i.test(error.message)) return json({}, 404);
+        throw error;
+      }
       return new Response(data, { headers: { ...cors, "Content-Type": "application/octet-stream" } });
     }
     // Server-side role enforcement: a viewer cannot write or delete even by calling the API manually.

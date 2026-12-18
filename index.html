@@ -272,8 +272,6 @@ dialog::backdrop{background:#111b;backdrop-filter:blur(3px)}
 .access-form input{width:100%;min-width:0;padding:14px;background:#343434;border:2px solid #151515;border-radius:10px;color:#eee;font:inherit}
 .access-message{color:#d7aaaa;font-size:13px;line-height:1.4;margin:0;text-align:center}
 .access-message:empty{display:none}
-.access-relock{border:1px solid #141414;border-radius:999px;background:#383838;color:#ddd;padding:9px;font:inherit;cursor:pointer}
-.access-relock[hidden]{display:none}
 .access-button[data-state="unsaved"],.access-button[data-state="conflict"]{border-color:#b76f63}
 .access-button[data-state="saving"]{border-color:#997d46}
 .vault-viewer .editor-only{display:none!important}
@@ -284,13 +282,12 @@ dialog::backdrop{background:#111b;backdrop-filter:blur(3px)}
 </style>
 </head>
 <body class="vault-locked vault-viewer">
-<div id="lockedHome" class="locked-home"><button type="button" id="lockedButton" class="circle access-button" aria-label="Unlock vault" title="Enter viewer or editor password"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></button></div>
+<div id="lockedHome" class="locked-home"><button type="button" id="lockedButton" class="circle access-button" aria-label="Unlock" title="Unlock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></button></div>
 <dialog id="accessDialog" aria-label="Vault access">
  <form id="accessForm" class="access-form">
   <input id="accessPassword" type="password" autocomplete="current-password" placeholder="Password" aria-label="Viewer or editor password" required autofocus>
   <p id="accessMessage" class="access-message" role="status" aria-live="polite"></p>
   <div class="dialog-actions"><button type="button" id="accessCancel" class="circle" aria-label="Cancel">×</button><button type="submit" id="accessSubmit" class="circle confirm" aria-label="Unlock">✓</button></div>
-  <button type="button" id="relockVault" class="access-relock" hidden>Lock vault</button>
  </form>
 </dialog>
 
@@ -610,6 +607,6 @@ THE SOFTWARE.
 
 Lucide panel-left icon: ISC license, https://lucide.dev/icons/panel-left
 -->
-<script src="./vault-app.js"></script>
+<script src="./vault-app.js?v=3.2"></script>
 </body>
 </html>
