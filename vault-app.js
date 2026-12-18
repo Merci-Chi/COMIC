@@ -1,6 +1,8 @@
 
 'use strict';
 const icons={
+ undo:'<path d="M9 14 4 9l5-5M4 9h10a6 6 0 1 1 0 12h-3"/>',
+ redo:'<path d="m15 14 5-5-5-5m5 5H10a6 6 0 1 0 0 12h3"/>',
  lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
  unlock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.8-1.2"/>',
  // Panel-left: Lucide (ISC), https://lucide.dev/icons/panel-left
@@ -30,10 +32,14 @@ const q=id=>document.getElementById(id);
 const app=q('app'),input=q('photoInput'),editor=q('editorDialog'),confirm=q('confirmDialog');
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);
 const create=(tag,cls)=>{const node=document.createElement(tag);if(cls)node.className=cls;return node};
-function makeButton(name,label,cls='circle',action){const el=create('button',cls);el.type='button';el.className=cls;el.setAttribute('aria-label',label);el.innerHTML=icon(name);const editorOnly=['trash','grip','imagePlus','edit','plus','upload','copy','check','file'].includes(name);if(editorOnly)el.classList.add('editor-only');if(action)el.addEventListener('click',event=>{if(!editorOnly||canEdit())action(event)});return el}
+function makeButton(name,label,cls='circle',action){const el=create('button',cls);el.type='button';el.className=cls;el.setAttribute('aria-label',label);el.innerHTML=icon(name);const editorOnly=['trash','grip','imagePlus','edit','plus','upload','copy','check','file','undo','redo'].includes(name);if(editorOnly)el.classList.add('editor-only');if(action)el.addEventListener('click',event=>{if(!editorOnly||canEdit())action(event)});return el}
 let characters=[],activePath=[],database=null,urls=[],urlByBlob=new WeakMap(),editTarget=null,editDraft=[],draftVersion=0,draftLoading=0,deletion=null,pickerTarget=null,feedbackTimer=0,draggedImage=null,dropHighlight=null;
 let pending=Promise.resolve(),ready,reorderSession=null;
 const shiftAnimations=new WeakMap(),visible=new Map();
+const HISTORY_LIMIT=50,undoStack=[],redoStack=[];
+let historyControls=null,selectedCard=null,cardClipboard=null;
+const clipboardCards=new Set();
+
 const imageList=arr=>Array.isArray(arr)?arr.filter(x=>x instanceof Blob):[];
 const labelsFor=(images,labels)=>images.map((_,i)=>typeof labels?.[i]==='string'?labels[i]:'');
 const newCard=(images=[],labels=[],title='',text='')=>({id:uid(),title,text,images:[...images],imageLabels:labelsFor(images,labels),children:[]});
@@ -295,14 +301,53 @@ async function saveCloudState(nextCharacters=characters,nextComics=comics){
   await cleanupCloudAssets(previous,persistedPaths);return true
  }catch(error){if(generation!==accessGeneration)return false;console.warn('Cloud save:',error);setCloudStatus('unsaved','Not saved');if(error.status===401||error.status===403){openAccessDialog('Editor password required.')}else scheduleCloudRetry();return false}
 }
+// History keeps immutable metadata snapshots and the same immutable Blob objects.
+ // Deleted cloud assets are automatically re-uploaded from these bytes by
+ // uploadCloudBlob, so undo can restore even a deleted PDF or image.
+function equalEditState(a,b){
+ if(a===b)return true;
+ if(!a||!b||typeof a!=='object'||typeof b!=='object'||a instanceof Blob||b instanceof Blob)return false;
+ if(Array.isArray(a)!==Array.isArray(b))return false;
+ if(Array.isArray(a))return a.length===b.length&&a.every((v,i)=>equalEditState(v,b[i]));
+ const keys=Object.keys(a);return keys.length===Object.keys(b).length&&keys.every(k=>Object.prototype.hasOwnProperty.call(b,k)&&equalEditState(a[k],b[k]))
+}
+function historySnapshot(){return {characters:[...characters],comics:[...comics]}}
+function pushHistory(stack,state){stack.push(state);if(stack.length>HISTORY_LIMIT)stack.shift()}
+function updateHistoryControls(){
+ if(historyControls){historyControls.undo.disabled=!canEdit()||!undoStack.length;historyControls.redo.disabled=!canEdit()||!redoStack.length}
+}
+function recordMutation(nextCharacters,nextComics){
+ if(equalEditState(characters,nextCharacters)&&equalEditState(comics,nextComics))return false;
+ pushHistory(undoStack,historySnapshot());redoStack.length=0;updateHistoryControls();return true
+}
+async function saveMutation(nextCharacters,nextComics){
+ recordMutation(nextCharacters,nextComics);return saveCloudState(nextCharacters,nextComics)
+}
+function resetEditHistory(){undoStack.length=0;redoStack.length=0;historyControls=null;selectedCard=null;cardClipboard=null;clipboardCards.clear()}
+function historyStep(direction){
+ if(!canEdit()||editor.open||confirm.open||comicEditor.open||categoryDialog.open||accessDialog.open)return;
+ if(reorderSession)abortReorder();
+ // Queue pending notebook changes first, making them part of history.
+ void flushAllNotes();
+ return queue(async()=>{
+  const source=direction==='undo'?undoStack:redoStack,destination=direction==='undo'?redoStack:undoStack;
+  if(!source.length)return;
+  const state=source.pop();pushHistory(destination,historySnapshot());updateHistoryControls();
+  await saveCloudState(state.characters,state.comics);
+  characters=state.characters;comics=state.comics;visible.clear();selectedCard=null;
+  if(activeComicId&&!projectById(activeComicId)){activeComicId=null;comicPageId=null;workspaceMode='comics'}
+  if(comicPageId&&!projectById(activeComicId)?.panels[comicPanel]?.some(p=>p.id===comicPageId))comicPageId=null;
+  render();feedback(true)
+ }).catch(()=>{updateHistoryControls();feedback(false)})
+}
 async function persist(records,remove=false,storeName='characters'){
  const current=storeName==='characters'?characters:comics,map=new Map(current.map(c=>[c.id,c]));
  for(const record of records){if(remove)map.delete(record.id);else map.set(record.id,record)}
  const proposed=[...map.values()];
- await saveCloudState(storeName==='characters'?proposed:characters,storeName==='comics'?proposed:comics)
+ await saveMutation(storeName==='characters'?proposed:characters,storeName==='comics'?proposed:comics)
 }
-async function persistVaultTree(next){await saveCloudState(next,comics);characters=next}
-async function commitComicCollection(next){await saveCloudState(characters,next);comics=next}
+async function persistVaultTree(next){await saveMutation(next,comics);characters=next}
+async function commitComicCollection(next){await saveMutation(characters,next);comics=next}
 // Legacy browser data is read ONLY for an explicitly approved one-time move into an empty cloud account.
 function legacyJson(key,fallback){try{return JSON.parse(localStorage.getItem(key)||'null')??fallback}catch{return fallback}}
 async function readOldBrowserVault(){
@@ -323,6 +368,7 @@ async function readOldBrowserVault(){
  })
 }
 function clearCloudMemory(){
+ resetEditHistory();
  clearTimeout(cloudRetryTimer);clearTimeout(viewTimer);cloudLoaded=false;cloudDirty=false;cloudConflict=false;
  for(const timer of noteTimers.values())clearTimeout(timer);noteTimers.clear();noteDrafts.clear();
  if(readerCleanup)readerCleanup();readerCleanup=null;releaseUrls();characters=[];comics=[];activePath=[];activeComicId=null;workspaceMode='vault';comicPageId=null;comicEditMode=false;comicPanel='original';readerPositions={};
@@ -426,7 +472,7 @@ async function updateNode(path,fn){
  const next=transformNode(root,path,1,fn);await persist([next]);characters=characters.map(c=>c.id===root.id?next:c)
 }
 async function appendCards(parentPath,items){
- if(!parentPath.length){await persist(items);characters.push(...items)}
+ if(!parentPath.length){await persist(items);characters=[...characters,...items]}
  else await updateNode(parentPath,c=>({...c,children:[...c.children,...items]}))
 }
 async function removeCard(path){
@@ -443,22 +489,25 @@ function render(){
  if(readerCleanup)readerCleanup();readerCleanup=null;if(reorderSession)abortReorder();clearInsertionMarker();clearDragHighlight();
  while(activePath.length&&!getNode(activePath))activePath.pop();
  if(!editor.open)releaseUrls();
- app.replaceChildren();app.classList.toggle('comic-workspace-shell',workspaceMode==='comic');
+ clipboardCards.clear();historyControls=null;app.replaceChildren();app.classList.toggle('comic-workspace-shell',workspaceMode==='comic');
  if(workspaceMode==='vault')renderGrid(activePath);else if(workspaceMode==='comics')renderComicLibrary();else renderComic();
  renderSidebar();scheduleViewSave()
 }
-function toolbar(left,...right){const bar=create('div','toolbar'),actions=create('div','toolbar-actions'),nav=create('div','toolbar-left');nav.append(makeButton('panelLeft','Toggle sidebar','circle sidebar-toggle',toggleSidebar));if(left)nav.append(left);bar.append(nav);actions.append(...right);actions.append(accessButton());bar.append(actions);return bar}
+function toolbar(left,...right){const bar=create('div','toolbar'),actions=create('div','toolbar-actions'),nav=create('div','toolbar-left');nav.append(makeButton('panelLeft','Toggle sidebar','circle sidebar-toggle',toggleSidebar));if(left)nav.append(left);bar.append(nav);if(canEdit()){
+ const undo=makeButton('undo','Undo (⌘/Ctrl Z)','circle small history-button',()=>historyStep('undo')),redo=makeButton('redo','Redo (⌘/Ctrl Shift Z)','circle small history-button',()=>historyStep('redo'));
+ undo.title='Undo (⌘Z / Ctrl+Z)';redo.title='Redo (⌘⇧Z / Ctrl+Shift+Z)';historyControls={undo,redo};updateHistoryControls();nav.append(undo,redo)
+ }actions.append(...right);actions.append(accessButton());bar.append(actions);return bar}
 function pick(target){if(target.kind==='editor'){q('editorPhotoInput').click();return}pickerTarget=target;input.click()}
 function setDropTarget(card,path){card._dropTarget={kind:'card',path:[...path]};card.dataset.dropTarget='true';card.dataset.cardKey=path.at(-1)}
 function markIndex(key,count){return count?Math.min(visible.get(key)||0,count-1):0}
 function shake(frame){frame.classList.remove('shaking');void frame.offsetWidth;frame.classList.add('shaking');frame.addEventListener('animationend',()=>frame.classList.remove('shaking'),{once:true})}
 function blockText(card,preview=false,editAction=null){
- const value=textValue(card),content=makeButton('body',value?'Copy '+(card.title||'card'):'Edit card',preview?'block-preview':'block-content',()=>value?copyText(value):editAction?.());
+ const value=textValue(card),content=makeButton('body',value?'Copy '+(card.title||'card'):'Edit card',preview?'block-preview':'block-content',()=>{if(cardClipboard?.cut)return;return value?copyText(value):editAction?.()});
  content.replaceChildren();const title=create('span','block-title'),body=create('span','block-body');title.textContent=card.title||'';body.textContent=card.text||'';
  if(title.textContent)content.append(title);if(body.textContent)content.append(body);return content
 }
 function makeCard(node,path){
- const card=create('article','vault-card');setDropTarget(card,path);
+ const card=create('article','vault-card');setDropTarget(card,path);wireClipboardCard(card,{kind:'character',path:[...path]});
  const frame=create('div','card-frame'),key=pathKey(path),available=node.images,labels=node.imageLabels;
  let current=markIndex(key,available.length),side=0,flipping=false,flipTimer=0;
  const pill=makeButton('copy',available.length?'Copy visible image':'Copy block','copy-pill');
@@ -780,7 +829,7 @@ q('confirmDelete').addEventListener('click',()=>{
  const path=deletion,comicTarget=comicDeleteTarget;if(!path&&!comicTarget)return;q('confirmDelete').disabled=true;
  queue(async()=>{if(comicTarget){await removeComicTarget(comicTarget);comicDeleteTarget=null}else{await removeCard(path);visible.delete(pathKey(path))}confirm.close();render();feedback(true)}).catch(()=>feedback(false)).finally(()=>q('confirmDelete').disabled=false)
 });
-async function copyText(text,pill=null){if(!canEdit())return;
+async function copyText(text,pill=null){if(!canEdit())return;cardClipboard=null;refreshCardSelection();
  try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);else{const field=create('textarea');field.value=text;field.style.cssText='position:fixed;opacity:0;left:0;top:0';document.body.append(field);field.select();const ok=document.execCommand('copy');field.remove();if(!ok)throw Error('Copy failed')}if(pill)pillFeedback(pill,true);else feedback(true)}
  catch{if(pill)pillFeedback(pill,false);else feedback(false)}
 }
@@ -788,7 +837,7 @@ async function pngBlob(blob){
  if(blob.type==='image/png')return blob;
  const url=URL.createObjectURL(blob);try{const img=new Image;await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=url});const canvas=create('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;const ctx=canvas.getContext('2d');if(!ctx)throw Error('Canvas unavailable');ctx.drawImage(img,0,0);return await new Promise((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(Error('Conversion failed')),'image/png'))}finally{URL.revokeObjectURL(url)}
 }
-async function copyImage(blob,pill){if(!canEdit())return;try{if(!navigator.clipboard?.write||typeof ClipboardItem==='undefined')throw Error('Image clipboard unavailable');await navigator.clipboard.write([new ClipboardItem({'image/png':pngBlob(blob)})]);pillFeedback(pill,true)}catch{pillFeedback(pill,false)}}
+async function copyImage(blob,pill){if(!canEdit())return;cardClipboard=null;refreshCardSelection();try{if(!navigator.clipboard?.write||typeof ClipboardItem==='undefined')throw Error('Image clipboard unavailable');await navigator.clipboard.write([new ClipboardItem({'image/png':pngBlob(blob)})]);pillFeedback(pill,true)}catch{pillFeedback(pill,false)}}
 // Move, rather than clone, an existing image. A source with its own notes or
 // children stays intact. Empty image-only cards are removed after a move.
 async function commitVault(next){await persistVaultTree(next)}
@@ -893,7 +942,7 @@ function renderSidebar(){
  const line=create('div','drawer-divider');drawer.append(line);
  const list=create('div','drawer-projects');list._orderScope={comic:'chapters',sidebar:true};
  for(const p of comics){
-  const row=create('div','drawer-project');row.dataset.cardKey=p.id;row.dataset.comicTarget='true';row._comicTarget={kind:'chapter',projectId:p.id};
+  const row=create('div','drawer-project');row.dataset.cardKey=p.id;row.dataset.comicTarget='true';row._comicTarget={kind:'chapter',projectId:p.id};wireClipboardCard(row,row._comicTarget);
   const grip=makeButton('grip','Drag to reorder '+p.title,'circle small grab-handle');
   wireReorderGrip(grip,row);wireReorderGrip(row,row,{surface:true});
   const open=create('button','drawer-project-open');open.type='button';const preview=chapterPreview(p);
@@ -918,12 +967,12 @@ const isPdf=file=>file?.type==='application/pdf'||/\.pdf$/i.test(file?.name||'')
 function pageFromImage(blob,title){return {id:uid(),kind:'image',title,text:'',image:blob,preview:blob}}
 function pageFromText(title,text){return {id:uid(),kind:'text',title,text}}
 function makeComicCard({record,preview,title,text='',category='',scope,onOpen,onAdd,onEdit,onDelete}){
- const card=create('article','vault-card');card.dataset.cardKey=record.id;card._comicTarget=scope;card.dataset.comicTarget='true';
+ const card=create('article','vault-card');card.dataset.cardKey=record.id;card._comicTarget=scope;card.dataset.comicTarget='true';wireClipboardCard(card,scope);
  const frame=create('div','card-frame'),value=text||title||'';
  const pill=makeButton('copy',preview?'Copy preview':'Copy text','copy-pill');pill.disabled=!preview&&!value;
  if(preview){
   frame.classList.add('has-preview');const image=create('div','comic-card-image'),img=create('img');durableImageSource(img,preview);img.alt=title;img.draggable=false;image.append(img);frame.append(image);if(category||scope.kind==='chapter'){image.classList.add('open-document-preview');image.addEventListener('click',onOpen)}
-  const summary=makeButton('body',scope.kind==='chapter'?'Open '+title:'Copy title or text','block-preview comic-preview'+(category?' labeled-document':''),()=>scope.kind==='chapter'?onOpen():copyText(value));summary.replaceChildren();if(category){const label=create('span','comic-category-label');label.textContent=category;summary.append(label)}const heading=create('span','block-title');heading.textContent=title||'Page';summary.append(heading);if(text){const body=create('span','block-body');body.textContent=text;summary.append(body)}frame.append(summary)
+  const summary=makeButton('body',scope.kind==='chapter'?'Open '+title:'Copy title or text','block-preview comic-preview'+(category?' labeled-document':''),()=>scope.kind==='chapter'?onOpen():!cardClipboard?.cut&&copyText(value));summary.replaceChildren();if(category){const label=create('span','comic-category-label');label.textContent=category;summary.append(label)}const heading=create('span','block-title');heading.textContent=title||'Page';summary.append(heading);if(text){const body=create('span','block-body');body.textContent=text;summary.append(body)}frame.append(summary)
  }else{
   const content=scope.kind==='chapter'?makeButton('body','Open '+title,'block-content',onOpen):blockText({title,text},false,onEdit);if(scope.kind==='chapter'){content.replaceChildren();const heading=create('span','block-title');heading.textContent=title;content.append(heading)}if(category){const label=create('span','comic-category-label blank-category');label.textContent=category;content.append(label)}if(!title&&!text){const i=create('span','file-placeholder');i.innerHTML=icon('file');content.append(i)}frame.append(content)
  }
@@ -1347,8 +1396,151 @@ window.addEventListener('drop',e=>{
  if(pdfs.length)requestComicImport(pdfs,{kind:'library'})
 });
 window.addEventListener('dragend',()=>{draggedImage=null;clearDragHighlight()});
+// A selected card is the keyboard clipboard unit. Normal text selection,
+// inputs, textareas and modal fields keep their browser clipboard behavior.
+const CARD_CLIPBOARD_TYPE='application/x-character-vault-card';
+const cardSelectionKey=target=>target?JSON.stringify(target.kind==='character'?['character',...target.path]:target.kind==='chapter'?['chapter',target.projectId]:['page',target.projectId,target.panel,target.pageId]):'';
+function refreshCardSelection(){
+ const selected=cardSelectionKey(selectedCard),cut=cardClipboard?.cut?cardSelectionKey(cardClipboard.source):'';
+ for(const card of clipboardCards){
+  if(!card.isConnected){clipboardCards.delete(card);continue}
+  const key=cardSelectionKey(card._clipboardTarget);card.classList.toggle('keyboard-selected',!!selected&&key===selected);card.classList.toggle('keyboard-cut',!!cut&&key===cut)
+ }
+}
+function wireClipboardCard(card,target){
+ if(!canEdit())return;card._clipboardTarget=target;card.dataset.clipboardCard='true';card.tabIndex=0;
+ clipboardCards.add(card);
+ const key=cardSelectionKey(target);card.classList.toggle('keyboard-selected',cardSelectionKey(selectedCard)===key);card.classList.toggle('keyboard-cut',!!cardClipboard?.cut&&cardSelectionKey(cardClipboard.source)===key);
+ const select=()=>{if(!canEdit())return;selectedCard=target;refreshCardSelection()};
+ card.addEventListener('pointerdown',e=>{if(e.button===0&&!e.altKey)select()},{capture:true});
+ card.addEventListener('focusin',select);card.addEventListener('click',select,{capture:true})
+}
+function selectionInView(){
+ const t=selectedCard;if(!t)return null;
+ if(t.kind==='character')return workspaceMode==='vault'&&pathKey(t.path.slice(0,-1))===pathKey(activePath)&&getNode(t.path)?t:null;
+ if(t.kind==='chapter')return (workspaceMode==='comics'||sidebarOpen)&&projectById(t.projectId)?t:null;
+ if(t.kind==='page')return workspaceMode==='comic'&&activeComicId===t.projectId&&comicPanel===t.panel&&comicEditMode&&!comicPageId&&projectById(t.projectId)?.panels[t.panel]?.some(p=>p.id===t.pageId)?t:null;
+ return null
+}
+function editableTarget(target){return !!target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])')||!!target?.isContentEditable}
+function modalOpen(){return editor.open||comicEditor.open||categoryDialog.open||confirm.open||accessDialog.open}
+function currentCard(target){
+ if(target.kind==='character')return getNode(target.path);
+ const p=projectById(target.projectId);return target.kind==='chapter'?p:p?.panels[target.panel]?.find(x=>x.id===target.pageId)
+}
+function clipboardText(item,target){
+ if(target.kind==='character')return textValue(item)||item.imageLabels?.[markIndex(pathKey(target.path),item.images.length)]||'Character Vault card';
+ return item.text||item.title||'Character Vault card'
+}
+function writeCardClipboard(e,cut){
+ if(!canEdit()||modalOpen()||editableTarget(e.target)||window.getSelection?.()?.toString())return;
+ const source=selectionInView();if(!source)return;const record=currentCard(source);if(!record||!e.clipboardData)return;
+ const plain=clipboardText(record,source),token=uid();
+ try{
+  e.clipboardData.setData('text/plain',plain);
+  try{e.clipboardData.setData(CARD_CLIPBOARD_TYPE,token)}catch{}
+ }catch{return}
+ e.preventDefault();cardClipboard={source,record,plain,token,cut};refreshCardSelection();feedback(true)
+}
+function cloneCharacterCard(node){
+ return {...node,id:uid(),images:[...node.images],imageLabels:[...node.imageLabels],children:node.children.map(cloneCharacterCard)}
+}
+function characterCardForParent(card,parent){
+ if(parent.length){const {galleryOrder,vaultSchema,createdAt,...child}=card;return child}
+ const root={...card,vaultSchema:3,createdAt:Date.now(),images:card.images.slice(0,2),imageLabels:card.imageLabels.slice(0,2)};
+ return addOverflowImages(root,card.images.slice(2),card.imageLabels.slice(2))
+}
+function cloneChapter(chapter){
+ return {...chapter,id:uid(),createdAt:Date.now(),title:chapter.title+' copy',panelOrder:[...chapter.panelOrder],sectionTitles:{...chapter.sectionTitles},notes:{...chapter.notes},panels:Object.fromEntries(PANELS.map(key=>[key,chapter.panels[key].map(page=>({...page,id:uid()}))]))}
+}
+function insertAfter(items,item,afterId){
+ const index=afterId?items.findIndex(x=>x.id===afterId):-1;
+ return index<0?[...items,item]:[...items.slice(0,index+1),item,...items.slice(index+1)]
+}
+function pasteVaultCard(clip,parent,afterId){
+ const original=clip.cut?getNode(clip.source.path):clip.record;if(!original)throw Error('Card unavailable');
+ if(clip.cut&&parent.length>=clip.source.path.length&&clip.source.path.every((id,i)=>id===parent[i]))throw Error('Cannot move a card inside itself');
+ let next=characters;
+ if(clip.cut)next=treeRemove(next,clip.source.path);
+ const card=characterCardForParent(clip.cut?original:cloneCharacterCard(original),parent);
+ if(parent.length)next=treeChange(next,parent,p=>({...p,children:insertAfter(p.children,card,afterId)}));
+ else next=insertAfter(next,card,afterId);
+ return {next:orderedRoots(next),selection:{kind:'character',path:[...parent,card.id]}}
+}
+function pasteComicChapter(clip,afterId){
+ const original=clip.cut?projectById(clip.source.projectId):clip.record;if(!original)throw Error('Chapter unavailable');
+ const chapter=clip.cut?original:cloneChapter(original),list=clip.cut?comics.filter(p=>p.id!==original.id):comics;
+ return {next:orderedChapters(insertAfter(list,chapter,afterId)),selection:{kind:'chapter',projectId:chapter.id}}
+}
+function pasteComicPage(clip,target,afterId){
+ const original=clip.cut?currentCard(clip.source):clip.record,p=projectById(target.projectId);if(!original||!p)throw Error('Page unavailable');
+ // Original pages can be appended to or moved out, but their order is locked.
+ if(clip.cut&&clip.source.projectId===target.projectId&&clip.source.panel==='original'&&target.panel==='original')return null;
+ const page=clip.cut?original:{...original,id:uid()};let next=comics;
+ if(clip.cut)next=next.map(c=>c.id===clip.source.projectId?{...c,panels:{...c.panels,[clip.source.panel]:c.panels[clip.source.panel].filter(p=>p.id!==original.id)}}:c);
+ next=next.map(c=>c.id===target.projectId?{...c,sectionTitles:{...c.sectionTitles,[target.panel]:sectionTaken(c,target.panel)?sectionTitle(c,target.panel):PANEL_NAMES[target.panel]},panels:{...c.panels,[target.panel]:insertAfter(c.panels[target.panel],page,target.panel==='original'?null:afterId)}}:c);
+ return {next,selection:{kind:'page',projectId:target.projectId,panel:target.panel,pageId:page.id}}
+}
+function pasteStoredCard(clip){
+ const selected=selectionInView(),mode=sidebarOpen&&clip.source.kind==='chapter'?'comics':workspaceMode,parent=[...activePath],projectId=activeComicId,panel=comicPanel;
+ return queue(async()=>{
+  if(clip.cut&&cardClipboard!==clip)return;
+  let result;
+  if(clip.source.kind==='character'&&mode==='vault'){
+   if(clip.cut&&pathKey(clip.source.path.slice(0,-1))===pathKey(parent)&&selected&&cardSelectionKey(selected)===cardSelectionKey(clip.source))return;
+   result=pasteVaultCard(clip,parent,selected?.kind==='character'?selected.path.at(-1):null);await persistVaultTree(result.next);
+  }else if(clip.source.kind==='chapter'&&mode==='comics'){
+   if(clip.cut&&selected&&cardSelectionKey(selected)===cardSelectionKey(clip.source))return;
+   result=pasteComicChapter(clip,selected?.kind==='chapter'?selected.projectId:null);await commitComicCollection(result.next)
+  }else if(clip.source.kind==='page'&&mode==='comic'){
+   if(clip.cut&&selected&&cardSelectionKey(selected)===cardSelectionKey(clip.source))return;
+   result=pasteComicPage(clip,{projectId,panel},selected?.kind==='page'?selected.pageId:null);if(!result)return;await commitComicCollection(result.next)
+  }else{feedback(false);return}
+  if(clip.cut&&cardClipboard===clip)cardClipboard=null;
+  selectedCard=result.selection;render();feedback(true)
+ }).catch(()=>feedback(false))
+}
+function pasteExternal(e){
+ const data=e.clipboardData;if(!data)return;const files=Array.from(data.files||[]);const plain=data.getData('text/plain');
+ if(files.length){
+  const eligible=files.filter(f=>isPdf(f)||f.type.startsWith('image/'));if(!eligible.length)return;
+  e.preventDefault();
+  if(editor.open){addEditorImages(eligible.filter(f=>!isPdf(f)),[]);return}
+  if(workspaceMode==='vault'&&!sidebarOpen){
+   const selected=selectionInView(),images=eligible.filter(f=>!isPdf(f)),pdfs=eligible.filter(isPdf);
+   if(images.length)addImages(images,selected?.kind==='character'?{kind:'card',path:selected.path}:{kind:'background',path:[...activePath]});
+   if(pdfs.length)requestComicImport(pdfs,{kind:'library'})
+  }else requestComicImport(eligible,workspaceMode==='comic'&&!sidebarOpen?{kind:'panel',projectId:activeComicId,panel:comicPanel}:{kind:'library'});
+  return
+ }
+ if(!plain.trim()||modalOpen())return;
+ if(workspaceMode==='vault'){
+  const parent=[...activePath];e.preventDefault();queue(async()=>{await appendCards(parent,[parent.length?newCard([],[],'',plain):rootCard([],[],'',plain)]);render();feedback(true)}).catch(()=>feedback(false))
+ }else if(workspaceMode==='comic'){
+  const id=activeComicId,key=comicPanel;e.preventDefault();queue(async()=>{await updateComic(id,p=>({...p,sectionTitles:{...p.sectionTitles,[key]:sectionTaken(p,key)?sectionTitle(p,key):PANEL_NAMES[key]},panels:{...p.panels,[key]:[...p.panels[key],pageFromText('',plain)]}}));render();feedback(true)}).catch(()=>feedback(false))
+ }
+}
+window.addEventListener('copy',e=>writeCardClipboard(e,false));
+window.addEventListener('cut',e=>writeCardClipboard(e,true));
+window.addEventListener('paste',e=>{
+ if(!canEdit()||editableTarget(e.target)||!e.clipboardData)return;
+ if(modalOpen()){if(editor.open)pasteExternal(e);return}
+ const token=e.clipboardData.getData(CARD_CLIPBOARD_TYPE),plain=e.clipboardData.getData('text/plain');
+ if(cardClipboard&&(!e.clipboardData.files?.length)&&(token===cardClipboard.token||(!token&&plain===cardClipboard.plain))){
+  e.preventDefault();pasteStoredCard(cardClipboard);return
+ }
+ pasteExternal(e)
+});
+window.addEventListener('pointerdown',e=>{
+ if(!canEdit()||modalOpen()||!selectedCard||e.target?.closest?.('[data-clipboard-card],.toolbar,.sidebar-top'))return;
+ selectedCard=null;refreshCardSelection()
+},{capture:true});
 window.addEventListener('keydown',e=>{
+ if((e.metaKey||e.ctrlKey)&&!e.altKey&&e.key?.toLowerCase()==='z'&&canEdit()&&!modalOpen()&&!editableTarget(e.target)){
+  e.preventDefault();historyStep(e.shiftKey?'redo':'undo');return
+ }
  if(e.key!=='Escape')return;
+ if(cardClipboard?.cut&&!modalOpen()){cardClipboard=null;refreshCardSelection();e.preventDefault();return}
  if(reorderSession){e.preventDefault();abortReorder();return}
  if(editor.open||comicEditor.open||categoryDialog.open||confirm.open)return;
  if(sidebarOpen){setSidebar(false);return}

@@ -278,6 +278,15 @@ body.reordering.dragging-background #app,body.reordering #sidebar.comic-dragging
 .confirm-message{text-align:center;color:#ddd;font-size:14px;line-height:1.4}
 
 
+/* Keyboard selection and history controls. */
+.vault-card.keyboard-selected:not(.drop-target) .card-frame{outline:2px solid #aaa;outline-offset:3px}
+.drawer-project.keyboard-selected:not(.drop-target){outline:2px solid #aaa;outline-offset:2px}
+.keyboard-cut:not(.reorder-placeholder){opacity:.48}
+.history-button{flex:none}
+.toolbar-left .history-button{width:34px;height:34px}
+@media(max-width:580px){.toolbar-left .history-button{width:29px;height:29px}.toolbar-left .history-button svg{width:15px;height:15px}}
+.comic-toolbar .toolbar-left>.history-button{width:34px;height:34px}
+@media(max-width:680px){.comic-toolbar .toolbar-left>.history-button{width:28px;height:28px}.comic-toolbar .history-button svg{width:15px;height:15px}}
 /* Password access: viewers see reading/navigation only. */
 .vault-locked #app,.vault-locked #sidebar,.vault-locked #sidebarScrim{display:none!important}
 .locked-home{display:flex;justify-content:flex-end;padding:28px 32px;max-width:1760px;margin:auto}
@@ -625,6 +634,6 @@ THE SOFTWARE.
 
 Lucide panel-left icon: ISC license, https://lucide.dev/icons/panel-left
 -->
-<script src="./vault-app.js?v=3.7"></script>
+<script src="./vault-app.js?v=3.8"></script>
 </body>
 </html>
