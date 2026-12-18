@@ -133,6 +133,8 @@ dialog::backdrop{background:#111b;backdrop-filter:blur(3px)}
 .reader-column{display:flex;flex-direction:column;gap:22px;max-width:850px;margin:auto;align-items:center}
 .reader-page{width:100%;background:#222;border:2px solid #111;border-radius:8px;overflow:hidden;box-shadow:0 5px 12px #0005}
 .reader-art{display:block;width:100%;height:auto;max-width:100%;background:#fff}
+.reader-art.asset-pending:not([width]){aspect-ratio:4/5;background:#292929}
+img.asset-pending{color:transparent}
 .reader-page-tools{padding:8px;display:flex;justify-content:flex-end}
 .reader-embed{display:block;width:100%;height:80vh;background:#fff;border:0}
 .manuscript-paper{background:#f4f1e8;color:#242424;padding:clamp(22px,5vw,62px);min-height:200px;white-space:pre-wrap;overflow-wrap:anywhere;font:16px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace}
@@ -799,6 +801,6 @@ THE SOFTWARE.
 
 Lucide panel-left icon: ISC license, https://lucide.dev/icons/panel-left
 -->
-<script src="./vault-app.js?v=3.14"></script>
+<script src="./vault-app.js?v=3.15"></script>
 </body>
 </html>

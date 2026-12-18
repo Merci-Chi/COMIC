@@ -44,7 +44,7 @@ const HISTORY_LIMIT=50,undoStack=[],redoStack=[];
 let historyControls=null,selectedCard=null,cardClipboard=null;
 const clipboardCards=new Set();
 
-const imageList=arr=>Array.isArray(arr)?arr.filter(x=>x instanceof Blob):[];
+const imageList=arr=>Array.isArray(arr)?arr.filter(isAsset):[];
 const labelsFor=(images,labels)=>images.map((_,i)=>typeof labels?.[i]==='string'?labels[i]:'');
 const newCard=(images=[],labels=[],title='',text='')=>normalizeNode({id:uid(),title,text,images:[...images],imageLabels:labelsFor(images,labels),children:[]});
 const textValue=card=>card?.text?.trim()?card.text:card?.title||'';
@@ -89,7 +89,7 @@ function normalize(c){
  if(c.vaultSchema===3)return flattenCharacter(normalizeNode(c));
  // Migrate the old gallery/portrait/block/reference model to the same recursive
  // card structure at every level. Retain the previous mixed sheet order.
- const legacyImage=c.image instanceof Blob&&!Array.isArray(c.images)?[c.image]:[];
+ const legacyImage=isAsset(c.image)&&!Array.isArray(c.images)?[c.image]:[];
  const inside=Array.isArray(c.images)?imageList(c.images):legacyImage;
  const covers=Array.isArray(c.coverImages)?imageList(c.coverImages):legacyImage;
  const items=[];
@@ -174,21 +174,67 @@ function objectUrl(blob){
  const url=URL.createObjectURL(blob);urls.push(url);urlByBlob.set(blob,url);return url
 }
 function releaseUrls(){for(const url of urls)URL.revokeObjectURL(url);urls=[];urlByBlob=new WeakMap()}
-function durableImageSource(img,blob){
- if(brokenBlobs.has(blob)){showMissingImage(img);return}
- img.src=objectUrl(blob);
- img.addEventListener('error',()=>{
-  // Try an immediate byte-backed data URL once before reporting the failure.
-  if(img.dataset.recoveryTried==='true'){showMissingImage(img);return}
-  img.dataset.recoveryTried='true';
-  encodeBlob(blob).then(record=>{if(record.missing){showMissingImage(img);legacyMissing++;return}img.src='data:'+record.type+';base64,'+record.data}).catch(()=>showMissingImage(img))
- })
+// Cloud asset metadata is cheap; only visible images (and explicit file actions)
+// request private bytes. Minimap previews reuse the reader's already-loaded bytes.
+const visibleAssetJobs=new Map(),passiveAssetJobs=new Map();
+let assetObserver=null;
+function pruneAssetJobs(){
+ for(const el of visibleAssetJobs.keys())if(!el.isConnected){assetObserver?.unobserve(el);visibleAssetJobs.delete(el)}
+ for(const el of passiveAssetJobs.keys())if(!el.isConnected)passiveAssetJobs.delete(el)
+}
+function resetAssetJobs(){
+ assetObserver?.disconnect();visibleAssetJobs.clear();passiveAssetJobs.clear()
+}
+function whenAssetVisible(el,job){
+ if(typeof IntersectionObserver==='undefined'){queueMicrotask(()=>{if(el.isConnected)job()});return}
+ if(!assetObserver)assetObserver=new IntersectionObserver(entries=>{
+  for(const entry of entries)if(entry.isIntersecting){
+   const el=entry.target,start=visibleAssetJobs.get(el);assetObserver.unobserve(el);visibleAssetJobs.delete(el);
+   if(start&&el.isConnected)start()
+  }
+ },{rootMargin:'200px 0px'});
+ visibleAssetJobs.set(el,job);assetObserver.observe(el)
+}
+function notifyPassiveImages(asset){
+ for(const [el,job] of passiveAssetJobs){
+  if(!el.isConnected){passiveAssetJobs.delete(el);continue}
+  if(job.asset===asset){passiveAssetJobs.delete(el);job.start()}
+ }
+}
+function durableImageSource(img,asset,{passive=false}={}){
+ if(brokenBlobs.has(asset)){showMissingImage(img);return}
+ const epoch=cloudEpoch;
+ function display(blob){
+  if(brokenBlobs.has(blob)){showMissingImage(img);return}
+  img.addEventListener('error',()=>{
+   if(epoch!==cloudEpoch||!img.isConnected||img.classList.contains('unavailable-image'))return;
+   // Try a byte-backed data URL once for browsers that cannot decode a blob URL.
+   if(img.dataset.recoveryTried==='true'){showMissingImage(img);return}
+   img.dataset.recoveryTried='true';
+   encodeBlob(blob).then(record=>{
+    if(epoch!==cloudEpoch||!img.isConnected)return;
+    if(record.missing){showMissingImage(img);return}img.src='data:'+record.type+';base64,'+record.data
+   }).catch(()=>{if(epoch===cloudEpoch&&img.isConnected)showMissingImage(img)})
+  });
+  img.decoding='async';img.src=objectUrl(blob)
+ }
+ if(!(asset instanceof CloudAsset)){display(asset);return}
+ if(asset.blob){display(asset.blob);return}
+ img.classList.add('asset-pending');img.setAttribute('aria-busy','true');
+ const start=()=>{if(epoch!==cloudEpoch||!img.isConnected)return;
+  materializeAsset(asset).then(blob=>{
+   if(epoch===cloudEpoch&&img.isConnected)display(blob)
+  }).catch(error=>{if(epoch===cloudEpoch&&img.isConnected){console.warn('Image load:',error);showMissingImage(img)}}).finally(()=>{
+   if(epoch===cloudEpoch){img.classList.remove('asset-pending');img.removeAttribute('aria-busy')}
+  })
+ };
+ if(passive)passiveAssetJobs.set(img,{asset,start});else whenAssetVisible(img,start)
 }
 function showMissingImage(img){
  img.classList.add('unavailable-image');img.alt='';
  img.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 200"><rect width="160" height="200" fill="#282828"/><g fill="none" stroke="#777" stroke-width="2"><rect x="60" y="79" width="40" height="34" rx="4"/><path d="M60 105l11-11 8 8 8-10 13 13M54 74l52 45"/></g></svg>')
 }
-function hasBroken(value){if(value instanceof Blob)return brokenBlobs.has(value);if(Array.isArray(value))return value.some(hasBroken);if(value&&typeof value==='object')return Object.values(value).some(hasBroken);return false}
+function hasBroken(value){if(isAsset(value))return brokenBlobs.has(value)||!!(value instanceof CloudAsset&&value.blob&&brokenBlobs.has(value.blob));if(Array.isArray(value))return value.some(hasBroken);if(value&&typeof value==='object')return Object.values(value).some(hasBroken);return false}
 // Shared vault: no local document writes, no account sign-in. Password roles are verified server-side.
 const CLOUD_URL="https://wfxuxrvygyzonkflpwoq.supabase.co/functions/v1/comic-vault";
 const CLOUD_KEY="sb_publishable_e2h4t8AvCobzftt36UrDbw_NJGq8qlJ";
@@ -197,7 +243,33 @@ const ACCESS_KEY='comic-vault-access-v1';
 let accessGeneration=0,accessBusy=false;
 const revocations=new Set();
 let cloudRole=null,cloudToken=null,cloudRevision=0,cloudLoaded=false,cloudDirty=false,cloudConflict=false,cloudRetryTimer=0,cloudRetryDelay=1500;
-let cloudAssets=new WeakMap(),cloudPlans=new WeakMap(),cloudLoads=new Map(),persistedPaths=new Set(),deletedPaths=new Set();
+let cloudAssets=new WeakMap(),cloudPlans=new WeakMap(),cloudLoads=new Map(),cloudRefs=new Map(),persistedPaths=new Set(),deletedPaths=new Set();
+let cloudEpoch=0,cloudAbort=new AbortController();
+class CloudAsset{
+ constructor(record){this.record=record;this.epoch=cloudEpoch;this.type=record.type||'application/octet-stream';this.size=record.size;this.name=record.name||'';this.blob=null}
+}
+function isAsset(value){return value instanceof Blob||value instanceof CloudAsset}
+function cloudReference(record){
+ if(record.missing){const ref=new CloudAsset(record);brokenBlobs.add(ref);legacyMissing++;return ref}
+ if(!Array.isArray(record.paths)||!record.paths.length||record.paths.some(p=>typeof p!=='string'||!p.startsWith('shared/')))throw Error('Invalid private asset reference');
+ const key=record.paths[0];
+ if(!cloudRefs.has(key))cloudRefs.set(key,new CloudAsset(record));
+ return cloudRefs.get(key)
+}
+async function materializeAsset(asset){
+ if(!(asset instanceof CloudAsset))return asset;
+ if(asset.epoch!==cloudEpoch)throw Error('Session changed');
+ if(asset.blob)return asset.blob;
+ if(asset.record.missing){const blob=new Blob([],{type:asset.type});brokenBlobs.add(blob);cloudAssets.set(blob,asset.record);asset.blob=blob;return blob}
+ const blob=await loadCloudBlob(asset.record);
+ if(asset.epoch!==cloudEpoch)throw Error('Session changed');
+ asset.blob=blob;if(brokenBlobs.has(blob))brokenBlobs.add(asset);notifyPassiveImages(asset);return blob
+}
+async function requireBlob(asset){
+ const blob=await materializeAsset(asset);
+ if(!(blob instanceof Blob)||brokenBlobs.has(blob))throw Error('File unavailable');
+ return blob
+}
 let cloudSlots=0,cloudWaiters=[];
 const accessDialog=q('accessDialog'),accessForm=q('accessForm'),accessMessage=q('accessMessage');
 function storageLabel(state){return state==='saved'?'Saved to cloud':state==='saving'?'Saving…':state==='loading'?'Loading…':'Not saved'}
@@ -207,11 +279,11 @@ function readAccessToken(){try{return localStorage.getItem(ACCESS_KEY)}catch{ret
 function rememberAccess(token){try{localStorage.setItem(ACCESS_KEY,token)}catch{}}
 function forgetAccess(token){try{if(!token||readAccessToken()===token)localStorage.removeItem(ACCESS_KEY)}catch{}}
 function passwordMessage(error){return error.status===401||error.status===400?'Incorrect password.':error.status===403?'Editor password required.':error.status===429?'Too many attempts. Try again later.':'Unable to connect. Try again.'}
-async function cloudApi(action,{method='GET',body,path,binary=false,token=cloudToken}={}){
+async function cloudApi(action,{method='GET',body,path,binary=false,token=cloudToken,signal}={}){
  const url=new URL(CLOUD_URL);url.searchParams.set('action',action);if(path)url.searchParams.set('path',path);
  const headers={apikey:CLOUD_KEY};if(token)headers['x-comic-access']=token;
  if(body!==undefined)headers['Content-Type']=body instanceof Blob?'application/octet-stream':'application/json';
- const response=await fetch(url,{method,headers,body:body===undefined?undefined:body instanceof Blob?body:JSON.stringify(body),cache:'no-store',credentials:'omit',keepalive:action==='lock'});
+ const response=await fetch(url,{method,headers,body:body===undefined?undefined:body instanceof Blob?body:JSON.stringify(body),cache:'no-store',credentials:'omit',keepalive:action==='lock',signal});
  if(!response.ok){let message='Cloud request failed ('+response.status+').';try{message=(await response.json()).error||message}catch{}const err=Error(message);err.status=response.status;throw err}
  return binary?response.blob():response.json()
 }
@@ -269,6 +341,11 @@ async function uploadCloudBlob(blob){
  try{return await plan.promise}finally{plan.promise=null}
 }
 async function encodeCloud(value){
+ if(value instanceof CloudAsset){
+  if(value.epoch!==cloudEpoch)throw Error('Session changed');
+  if(!value.record.paths?.some(p=>deletedPaths.has(p)))return value.record;
+  return uploadCloudBlob(await materializeAsset(value))
+ }
  if(value instanceof Blob)return uploadCloudBlob(value);
  if(Array.isArray(value))return Promise.all(value.map(encodeCloud));
  if(value&&typeof value==='object')return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([k,v])=>[k,await encodeCloud(v)])));
@@ -279,22 +356,34 @@ async function loadCloudBlob(record,token=cloudToken){
  if(!Array.isArray(record.paths)||!record.paths.length||record.paths.some(p=>typeof p!=='string'||!p.startsWith('shared/')))throw Error('Invalid private asset reference');
  const key=record.paths[0];
  if(cloudLoads.has(key))return cloudLoads.get(key);
+ const loads=cloudLoads,assets=cloudAssets,epoch=cloudEpoch,signal=cloudAbort.signal;
  const promise=(async()=>{
-  // Every chunk is fetched using the signed-in user's access token.
+  // Every chunk remains private and uses the current authorized session.
   let chunks;
-  try{chunks=await Promise.all(record.paths.map(path=>cloudSlot(()=>cloudApi('file',{path,binary:true,token}))))}
-  catch(error){if(error.status!==404)throw error;const b=new Blob([],{type:record.type});brokenBlobs.add(b);cloudAssets.set(b,record);legacyMissing++;return b}
+  try{chunks=await Promise.all(record.paths.map(path=>cloudSlot(()=>{
+   if(signal.aborted)throw Error('Session changed');
+   return cloudApi('file',{path,binary:true,token,signal})
+  })))}
+  catch(error){if(error.status!==404||epoch!==cloudEpoch)throw error;const b=new Blob([],{type:record.type});brokenBlobs.add(b);assets.set(b,record);legacyMissing++;return b}
+  if(epoch!==cloudEpoch)throw Error('Session changed');
   const blob=new Blob(chunks,{type:record.type||'application/octet-stream'});
   if(blob.size!==record.size)throw Error('Incomplete stored file');
-  cloudAssets.set(blob,record);return blob
+  assets.set(blob,record);return blob
  })();
- cloudLoads.set(key,promise);try{return await promise}catch(error){cloudLoads.delete(key);throw error}
+ loads.set(key,promise);try{return await promise}catch(error){loads.delete(key);throw error}
 }
-async function decodeCloud(value,token=cloudToken){
- if(value&&value.__cvCloud===CLOUD_TAG)return loadCloudBlob(value,token);
- if(Array.isArray(value))return Promise.all(value.map(v=>decodeCloud(v,token)));
- if(value&&typeof value==='object')return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([k,v])=>[k,await decodeCloud(v,token)])));
+function decodeCloud(value){
+ if(value&&value.__cvCloud===CLOUD_TAG)return cloudReference(value);
+ if(Array.isArray(value))return value.map(decodeCloud);
+ if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,decodeCloud(v)]));
  return value
+}
+async function preserveRemovedAssets(nextPaths){
+ // Undo/redo can refer to files no longer in the latest snapshot. Keep their
+ // bytes before storage cleanup, without downloading unrelated assets.
+ const removed=new Set([...persistedPaths].filter(p=>!nextPaths.has(p)));
+ if(!removed.size)return;
+ await Promise.all([...cloudRefs.values()].filter(ref=>ref.record.paths.some(p=>removed.has(p))).map(materializeAsset))
 }
 function scheduleCloudRetry(){
  clearTimeout(cloudRetryTimer);
@@ -317,6 +406,9 @@ async function saveCloudState(nextCharacters=characters,nextComics=comics){
  try{
   const snapshot={chapterSchema:1,characters:await encodeCloud(flattenVault(nextCharacters)),comics:await encodeCloud(nextComics)};
   if(generation!==accessGeneration||token!==cloudToken)return false;
+  const nextPaths=collectCloudPaths(snapshot);
+  await preserveRemovedAssets(nextPaths);
+  if(generation!==accessGeneration||token!==cloudToken)return false;
   const expected=cloudRevision;
   try{
    const saved=await cloudApi('save',{method:'PUT',body:{revision:expected,snapshot},token});if(generation!==accessGeneration)return false;cloudRevision=saved.revision;
@@ -327,7 +419,7 @@ async function saveCloudState(nextCharacters=characters,nextComics=comics){
    if(JSON.stringify(canonical(current.snapshot))===JSON.stringify(canonical(snapshot)))cloudRevision=current.revision;
    else{cloudConflict=true;setCloudStatus('conflict','Not saved');return false}
   }
-  const previous=persistedPaths;persistedPaths=collectCloudPaths(snapshot);cloudDirty=false;cloudRetryDelay=1500;setCloudStatus('saved');
+  const previous=persistedPaths;persistedPaths=nextPaths;cloudDirty=false;cloudRetryDelay=1500;setCloudStatus('saved');
   // Only remove obsolete files after their references have been committed.
   await cleanupCloudAssets(previous,persistedPaths);return true
  }catch(error){if(generation!==accessGeneration)return false;console.warn('Cloud save:',error);setCloudStatus('unsaved','Not saved');if(error.status===401||error.status===403){openAccessDialog('Editor password required.')}else scheduleCloudRetry();return false}
@@ -337,7 +429,7 @@ async function saveCloudState(nextCharacters=characters,nextComics=comics){
  // uploadCloudBlob, so undo can restore even a deleted PDF or image.
 function equalEditState(a,b){
  if(a===b)return true;
- if(!a||!b||typeof a!=='object'||typeof b!=='object'||a instanceof Blob||b instanceof Blob)return false;
+ if(!a||!b||typeof a!=='object'||typeof b!=='object'||isAsset(a)||isAsset(b))return false;
  if(Array.isArray(a)!==Array.isArray(b))return false;
  if(Array.isArray(a))return a.length===b.length&&a.every((v,i)=>equalEditState(v,b[i]));
  const keys=Object.keys(a);return keys.length===Object.keys(b).length&&keys.every(k=>Object.prototype.hasOwnProperty.call(b,k)&&equalEditState(a[k],b[k]))
@@ -403,12 +495,13 @@ function clearCloudMemory(){
  clearTimeout(cloudRetryTimer);clearTimeout(viewTimer);mobileNotesOpen=false;cloudLoaded=false;cloudDirty=false;cloudConflict=false;
  for(const timer of noteTimers.values())clearTimeout(timer);noteTimers.clear();noteDrafts.clear();
  if(readerCleanup)readerCleanup();readerCleanup=null;releaseUrls();characters=[];comics=[];activePath=[];activeComicId=null;workspaceMode='vault';comicPageId=null;comicEditMode=false;comicPanel='original';readerPositions={};
- cloudAssets=new WeakMap();cloudPlans=new WeakMap();cloudLoads=new Map();persistedPaths=new Set();deletedPaths=new Set();legacyMissing=0;
+ cloudEpoch++;cloudAbort.abort();cloudAbort=new AbortController();resetAssetJobs();cloudAssets=new WeakMap();cloudPlans=new WeakMap();cloudLoads=new Map();cloudRefs=new Map();persistedPaths=new Set();deletedPaths=new Set();legacyMissing=0;
 }
 async function loadCloud({allowMigration=true}={}){
  const token=cloudToken,generation=accessGeneration;
- const row=await cloudApi('state',{token}),raw=row.snapshot,restored=await decodeCloud(raw,token);
+ const row=await cloudApi('state',{token}),raw=row.snapshot;
  if(token!==cloudToken||generation!==accessGeneration)throw Error('Session changed');
+ const restored=decodeCloud(raw);
  characters=(restored.characters||[]).map(normalize).sort(gallerySort);comics=(restored.comics||[]).map(normalizeProject).sort(gallerySort);
  cloudRevision=row.revision;persistedPaths=collectCloudPaths(raw);cloudLoaded=true;
  // Viewers see the same flattened contents, but only the editor may commit the migration.
@@ -526,7 +619,7 @@ function render(){
  if(!editor.open&&!imageViewer.open)releaseUrls();
  clipboardCards.clear();historyControls=null;titleContrastJobs.length=0;app.replaceChildren();app.classList.toggle('comic-workspace-shell',workspaceMode==='comic');
  if(workspaceMode==='vault')renderGrid(activePath);else if(workspaceMode==='comics')renderComicLibrary();else renderComic();
- renderSidebar();scheduleViewSave()
+ renderSidebar();pruneAssetJobs();scheduleViewSave()
 }
 function toolbar(left,...right){const bar=create('div','toolbar'),actions=create('div','toolbar-actions'),nav=create('div','toolbar-left');nav.append(makeButton('panelLeft','Toggle sidebar','circle sidebar-toggle',toggleSidebar));if(left)nav.append(left);bar.append(nav);if(canEdit()){
  const undo=makeButton('undo','Undo (⌘/Ctrl Z)','circle small history-button',()=>historyStep('undo')),redo=makeButton('redo','Redo (⌘/Ctrl Shift Z)','circle small history-button',()=>historyStep('redo'));
@@ -928,6 +1021,7 @@ async function copyText(text,pill=null){if(!canEdit())return;cardClipboard=null;
  catch{if(pill)pillFeedback(pill,false);else feedback(false)}
 }
 async function pngBlob(blob){
+ blob=await requireBlob(blob);
  if(blob.type==='image/png')return blob;
  const url=URL.createObjectURL(blob);try{const img=new Image;await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=url});const canvas=create('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;const ctx=canvas.getContext('2d');if(!ctx)throw Error('Canvas unavailable');ctx.drawImage(img,0,0);return await new Promise((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(Error('Conversion failed')),'image/png'))}finally{URL.revokeObjectURL(url)}
 }
@@ -951,8 +1045,8 @@ async function imageContactSheet(blobs){
  const canvas=create('canvas');canvas.width=cols*cell;canvas.height=rows*cell;
  const ctx=canvas.getContext('2d');if(!ctx)throw Error('Image clipboard unavailable');
  try{
-  for(const [i,blob] of blobs.entries()){
-   if(brokenBlobs.has(blob))throw Error('Image unavailable');
+  for(const [i,asset] of blobs.entries()){
+   const blob=await requireBlob(asset);
    const url=URL.createObjectURL(blob);
    try{
     const image=new Image;await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;image.src=url});
@@ -1005,7 +1099,7 @@ async function buildDownloadZip(files){
  if(!files.length||files.length>65535)throw Error('Invalid ZIP file count');
  const encoder=new TextEncoder(),entries=[],central=[],parts=[];let offset=0,centralSize=0;
  for(let i=0;i<files.length;i++){
-  const {name,blob}=await files[i];if(!blob||brokenBlobs.has(blob))throw Error('Download unavailable');
+  const {name,blob:asset}=await files[i],blob=await requireBlob(asset);
   const filename=encoder.encode(String(i+1).padStart(String(files.length).length,'0')+' - '+safeDownloadName(name,'Card',160));
   if(blob.size>0xffffffff||offset+blob.size+filename.length+30>0xffffffff)throw Error('ZIP too large');
   const bytes=new Uint8Array(await readBytes(blob)),crc=zipCrc(bytes);
@@ -1024,7 +1118,7 @@ function saveDownload({name,blob}){
 async function runDownload(button,makeFile,busy=false){
  if(!cloudLoaded||button.disabled)return;button.disabled=true;const generation=accessGeneration;
  if(busy)setBusy('Preparing downloads…');
- try{const result=makeFile(),file=result?.then?await result:result;if(generation===accessGeneration&&cloudLoaded){saveDownload(file);feedback(true)}}catch(error){console.warn(error);if(generation===accessGeneration)feedback(false)}
+ try{const result=makeFile(),file=result?.then?await result:result;if(generation===accessGeneration&&cloudLoaded){const blob=await requireBlob(file.blob);if(generation===accessGeneration&&cloudLoaded){saveDownload({...file,blob});feedback(true)}}}catch(error){console.warn(error);if(generation===accessGeneration)feedback(false)}
  finally{button.disabled=false;if(busy)clearBusy()}
 }
 function singleDownloadButton(makeFile,busy=false){
@@ -1131,7 +1225,7 @@ function orderedChapters(items){return items.map((p,i)=>({...p,galleryOrder:i}))
 function setSidebar(open){sidebarOpen=open;document.body.classList.toggle('sidebar-open',open);drawer.hidden=!open;q('sidebarScrim').hidden=!open;renderSidebar()}
 function toggleSidebar(){setSidebar(!sidebarOpen)}
 function renderSidebar(){
- drawer.replaceChildren();const top=create('div','sidebar-top');const label=create('strong');label.textContent='Vault';top.append(label,makeButton('x','Close sidebar','circle small',()=>setSidebar(false)));drawer.append(top);
+ drawer.replaceChildren();pruneAssetJobs();const top=create('div','sidebar-top');const label=create('strong');label.textContent='Vault';top.append(label,makeButton('x','Close sidebar','circle small',()=>setSidebar(false)));drawer.append(top);
  const vault=makeButton('cards','Character vault','drawer-nav',()=>{workspaceMode='vault';setSidebar(false);render()});vault.append(document.createTextNode('Characters'));
  const library=makeButton('book','Comic library','drawer-nav',()=>{workspaceMode='comics';activeComicId=null;setSidebar(false);render()});library.append(document.createTextNode('Comic library'));
  vault.classList.toggle('selected',workspaceMode==='vault');library.classList.toggle('selected',workspaceMode!=='vault');drawer.append(vault,library);
@@ -1252,7 +1346,10 @@ function renderPageBody(page,large=true){
   const image=create('img','reader-art');durableImageSource(image,page.preview||page.image);image.alt=page.title||'Page';image.loading='lazy';image.draggable=false;if(page.width&&page.height){image.width=Math.round(page.width);image.height=Math.round(page.height)}paper.append(image);
   
  }else if(page.pdf){
-  if(brokenBlobs.has(page.pdf)){const image=create('img','reader-art');showMissingImage(image);paper.append(image)}else{const embed=create('object','reader-embed');embed.type='application/pdf';embed.data=objectUrl(page.pdf);paper.append(embed)}
+  if(brokenBlobs.has(page.pdf)){const image=create('img','reader-art');showMissingImage(image);paper.append(image)}else{
+   const embed=create('object','reader-embed');embed.type='application/pdf';paper.append(embed);
+   const epoch=cloudEpoch;whenAssetVisible(embed,()=>{requireBlob(page.pdf).then(blob=>{if(epoch===cloudEpoch&&embed.isConnected)embed.data=objectUrl(blob)}).catch(()=>{if(epoch===cloudEpoch&&embed.isConnected){const image=create('img','reader-art');showMissingImage(image);embed.replaceWith(image)}})})
+  }
  }
  if(page.text||(!page.preview&&!page.image&&!page.pdf)){
   const manuscript=create('div','manuscript-paper');if(page.title){const title=create('h3');title.textContent=page.title;manuscript.append(title)}const body=create('div');body.textContent=page.text||'';manuscript.append(body);paper.append(manuscript)
@@ -1273,7 +1370,14 @@ function renderComic(){
  for(const page of pages)grid.append(makeComicCard({record:page,preview:page.preview||page.image,title:page.title,text:page.text,scope:{kind:'page',projectId:p.id,panel:comicPanel,pageId:page.id},onOpen:()=>{comicPageId=page.id;render()},onAdd:()=>pickComic({kind:'panel',projectId:p.id,panel:comicPanel,afterId:comicPanel==='original'?null:page.id}),onEdit:()=>showComicEditor({kind:'page',projectId:p.id,panel:comicPanel,pageId:page.id}),onDelete:()=>askComicDelete({kind:'page',projectId:p.id,panel:comicPanel,pageId:page.id})}));
  renderEditingWorkspace(p,grid,pages)
 }
-function openPdfBlob(blob){if(brokenBlobs.has(blob))return;const url=URL.createObjectURL(blob);const a=create('a');a.href=url;a.target='_blank';a.rel='noopener';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
+async function openPdfBlob(asset){
+ if(brokenBlobs.has(asset))return;
+ const generation=accessGeneration,tab=window.open('about:blank','_blank');
+ if(!tab){feedback(false);return}tab.opener=null;
+ try{const blob=await requireBlob(asset);if(generation!==accessGeneration||!cloudLoaded){tab.close();return}
+  const url=URL.createObjectURL(blob);tab.location.href=url;setTimeout(()=>URL.revokeObjectURL(url),60000)
+ }catch(error){tab.close();if(generation===accessGeneration)feedback(false)}
+}
 async function updateComic(id,fn){const p=projectById(id);if(!p)throw Error('Comic unavailable');const next=fn(p);await comicStore([next]);comics=comics.map(c=>c.id===id?next:c)}
 function reorderComics(grid,scope,keys){
  if(scope.comic==='pages'&&scope.panel==='original'){render();return}
@@ -1525,9 +1629,9 @@ async function addManuscriptPdf(doc,title,text){
  canvas.width=canvas.height=1
 }
 async function appendExportPage(doc,page){
- if(page.pdf){const source=await PDFLib.PDFDocument.load(await page.pdf.arrayBuffer());const copied=await doc.copyPages(source,source.getPageIndices());for(const p of copied)doc.addPage(p)}
+ if(page.pdf){const source=await PDFLib.PDFDocument.load(await (await requireBlob(page.pdf)).arrayBuffer());const copied=await doc.copyPages(source,source.getPageIndices());for(const p of copied)doc.addPage(p)}
  else if(page.image||page.preview){
-  const blob=page.image||page.preview;let image;
+  const blob=await requireBlob(page.image||page.preview);let image;
   if(blob.type==='image/jpeg'||blob.type==='image/jpg')image=await doc.embedJpg(await blob.arrayBuffer());else image=await doc.embedPng(await (await pngBlob(blob)).arrayBuffer());
   const size=image.scale(Math.min(612/image.width,792/image.height));const p=doc.addPage([size.width,size.height]);p.drawImage(image,{x:0,y:0,width:size.width,height:size.height})
  }
@@ -1811,7 +1915,7 @@ function saveViewState(){clearTimeout(viewTimer)}
 function scheduleViewSave(){clearTimeout(viewTimer);viewTimer=setTimeout(saveViewState,150)}
 function miniPreview(page){
  const visual=create('div','minimap-page');
- if(page.preview||page.image){const image=create('img');durableImageSource(image,page.preview||page.image);image.alt='';image.draggable=false;visual.append(image)}
+ if(page.preview||page.image){const image=create('img');durableImageSource(image,page.preview||page.image,{passive:true});image.alt='';image.draggable=false;visual.append(image)}
  else if(page.text){const text=create('div','mini-text');text.textContent=(page.title? page.title+'\n':'')+page.text;visual.append(text)}
  else{const blank=create('div','mini-blank');blank.innerHTML=icon('file');visual.append(blank)}
  return visual
