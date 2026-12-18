@@ -16,6 +16,7 @@ const icons={
  plus:'<path d="M12 5v14M5 12h14"/>',
  chevron:'<path d="m6 9 6 6 6-6"/>',
  back:'<path d="m14.5 5-7 7 7 7"/>',
+ forward:'<path d="m9.5 5 7 7-7 7"/>',
  arrow:'<path d="M4 12h15m-6-6 6 6-6 6"/>',
  trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/>',
  copyAll:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2M2 10V5a3 3 0 0 1 3-3h5"/>',
@@ -533,13 +534,39 @@ function toolbar(left,...right){const bar=create('div','toolbar'),actions=create
  }actions.append(...right);actions.append(accessButton());bar.append(actions);return bar}
 function pick(target){if(target.kind==='editor'){q('editorPhotoInput').click();return}pickerTarget=target;input.click()}
 function setDropTarget(card,path){card._dropTarget={kind:'card',path:[...path]};card.dataset.dropTarget='true';card.dataset.cardKey=path.at(-1)}
-function clearImageViewer(){q('imageViewerStage').replaceChildren()}
-function openImageViewer(blob,label){
- if(!cloudLoaded||!blob)return;
- clearImageViewer();const image=create('img');image.id='imageViewerImage';image.alt=label||'Image';image.draggable=false;q('imageViewerStage').append(image);durableImageSource(image,blob);
+// Keep the image sequence on the current gallery level; text-only cards are skipped.
+let viewerImages=[],viewerIndex=-1;
+const previousImageButton=q('previousViewerImage'),nextImageButton=q('nextViewerImage');
+function updateImageViewerControls(){
+ const navigable=viewerImages.length>1;
+ previousImageButton.hidden=nextImageButton.hidden=!navigable;
+ previousImageButton.disabled=viewerIndex<=0;
+ nextImageButton.disabled=viewerIndex<0||viewerIndex>=viewerImages.length-1;
+ if(!navigable||!imageViewer.open)return;
+ if(document.activeElement===previousImageButton&&previousImageButton.disabled)nextImageButton.focus({preventScroll:true});
+ else if(document.activeElement===nextImageButton&&nextImageButton.disabled)previousImageButton.focus({preventScroll:true})
+}
+function clearImageViewer(){
+ viewerImages=[];viewerIndex=-1;q('imageViewerStage').replaceChildren();updateImageViewerControls()
+}
+function showViewerImage(index){
+ if(!cloudLoaded||index<0||index>=viewerImages.length)return;
+ viewerIndex=index;const {blob,label}=viewerImages[index],image=create('img');image.id='imageViewerImage';image.alt=label||'Image';image.draggable=false;
+ q('imageViewerStage').replaceChildren(image);durableImageSource(image,blob);
+ updateImageViewerControls()
+}
+function openImageViewer(path){
+ if(!cloudLoaded)return;
+ const images=getCards(path.slice(0,-1)).filter(card=>card.images[0]).map(card=>({id:card.id,blob:card.images[0],label:card.imageLabels[0]||card.title}));
+ const index=images.findIndex(card=>card.id===path.at(-1));if(index<0)return;
+ viewerImages=images;showViewerImage(index);
  if(!imageViewer.open)imageViewer.showModal();
  q('closeImageViewer').focus({preventScroll:true})
 }
+function stepViewerImage(delta){if(imageViewer.open)showViewerImage(viewerIndex+delta)}
+previousImageButton.innerHTML=icon('back');nextImageButton.innerHTML=icon('forward');
+previousImageButton.addEventListener('click',()=>stepViewerImage(-1));
+nextImageButton.addEventListener('click',()=>stepViewerImage(1));
 q('closeImageViewer').innerHTML=icon('x');
 q('closeImageViewer').addEventListener('click',()=>imageViewer.close());
 imageViewer.addEventListener('close',()=>{if(!imageViewer.open)clearImageViewer()});
@@ -596,7 +623,7 @@ function makeCard(node,path){
   if(node.text?.trim())frame.classList.add('has-preview');
   const preview=makeButton('image',canEdit()?(isParent?'Open contents':'Copy image'):'View full image','image-open-area',()=>{
    if(canEdit()){if(isParent)openSheet(path);else void copyImage(blob,pill)}
-   else openImageViewer(blob,label||node.title)
+   else openImageViewer(path)
   });preview.replaceChildren();
   const img=create('img');titleImage=img;durableImageSource(img,blob);img.alt=label||node.title;img.draggable=false;
   // Full card drag still reorders. Option/Alt drag transfers the one image.
@@ -1710,6 +1737,9 @@ window.addEventListener('pointerdown',e=>{
  selectedCard=null;refreshCardSelection()
 },{capture:true});
 window.addEventListener('keydown',e=>{
+ if(imageViewer.open&&(e.key==='ArrowLeft'||e.key==='ArrowRight')&&!e.metaKey&&!e.ctrlKey&&!e.altKey){
+  e.preventDefault();stepViewerImage(e.key==='ArrowLeft'?-1:1);return
+ }
  if((e.metaKey||e.ctrlKey)&&!e.altKey&&e.key?.toLowerCase()==='z'&&canEdit()&&!modalOpen()&&!editableTarget(e.target)){
   e.preventDefault();historyStep(e.shiftKey?'redo':'undo');return
  }

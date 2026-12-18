@@ -281,13 +281,18 @@ body.reordering.dragging-background #app,body.reordering #sidebar.comic-dragging
 @media(max-width:580px){.toolbar-left .history-button{width:29px;height:29px}.toolbar-left .history-button svg{width:15px;height:15px}}
 .comic-toolbar .toolbar-left>.history-button{width:34px;height:34px}
 @media(max-width:680px){.comic-toolbar .toolbar-left>.history-button{width:28px;height:28px}.comic-toolbar .history-button svg{width:15px;height:15px}}
-/* Full viewport image preview; no content navigation or flip animation. */
+/* Full viewport image preview with previous/next controls. */
 #imageViewerDialog{position:fixed;inset:0;width:100vw;width:100dvw;max-width:none;height:100vh;height:100dvh;max-height:none;margin:0;border:0;border-radius:0;padding:0;background:#181818;overflow:hidden}
 #imageViewerDialog[open]{display:grid;place-items:center}
 #imageViewerDialog::backdrop{background:#181818;backdrop-filter:none}
 .image-viewer-stage{width:100%;height:100%;display:grid;place-items:center;min-height:0;overflow:hidden}
 .image-viewer-stage img{display:block;width:100%;height:100%;min-height:0;object-fit:contain}
 #closeImageViewer{position:absolute;top:max(14px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right));z-index:2;background:#333e}
+.image-viewer-nav{position:absolute;top:50%;transform:translateY(-50%);z-index:2;background:#333e;color:#fff}
+.image-viewer-nav[hidden]{display:none}
+#previousViewerImage{left:max(14px,env(safe-area-inset-left))}
+#nextViewerImage{right:max(14px,env(safe-area-inset-right))}
+@media(max-width:580px){#previousViewerImage{left:max(8px,env(safe-area-inset-left))}#nextViewerImage{right:max(8px,env(safe-area-inset-right))}}
 .view-contents-pill{height:34px;min-width:0;flex:1;display:grid;place-items:center;border:1.5px solid var(--ink);border-radius:999px;background:#3d3d3d;box-shadow:0 2px 0 #0008;padding:0 9px;font-size:12px;font-weight:600;white-space:nowrap}
 .view-contents-pill:hover{background:#505050;color:#fff}
 .vault-viewer .character-card{grid-template-rows:auto 36px}
@@ -483,7 +488,7 @@ body.reordering.dragging-background #app,body.reordering #sidebar.comic-dragging
 
 <input type="file" id="comicInput" accept="application/pdf,image/*,.pdf" multiple hidden aria-label="Import PDF or images">
 <input type="file" id="photoInput" accept="image/*" multiple hidden aria-label="Add images">
-<dialog id="imageViewerDialog" aria-label="Full size image"><div id="imageViewerStage" class="image-viewer-stage"></div><button type="button" id="closeImageViewer" class="circle" aria-label="Close image"></button></dialog>
+<dialog id="imageViewerDialog" aria-label="Full size image"><div id="imageViewerStage" class="image-viewer-stage" aria-live="polite"></div><button type="button" id="previousViewerImage" class="circle image-viewer-nav" aria-label="Previous image" title="Previous image (Left arrow)" hidden disabled></button><button type="button" id="nextViewerImage" class="circle image-viewer-nav" aria-label="Next image" title="Next image (Right arrow)" hidden disabled></button><button type="button" id="closeImageViewer" class="circle" aria-label="Close image"></button></dialog>
 <dialog id="editorDialog" aria-label="Edit card">
 <form id="editorForm">
 <input type="file" id="editorPhotoInput" accept="image/*" hidden aria-label="Add image to edit popup">
@@ -794,6 +799,6 @@ THE SOFTWARE.
 
 Lucide panel-left icon: ISC license, https://lucide.dev/icons/panel-left
 -->
-<script src="./vault-app.js?v=3.13"></script>
+<script src="./vault-app.js?v=3.14"></script>
 </body>
 </html>
