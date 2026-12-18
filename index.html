@@ -34,15 +34,10 @@ svg{width:22px;height:22px;display:block;pointer-events:none}
 .card-frame.has-preview{display:flex;flex-direction:column;overflow:hidden}
 .vault-card.drop-target .card-frame{outline:2px dashed #b9b9b9;outline-offset:4px;box-shadow:0 0 0 6px #ffffff12}
 body.dragging-background #app{outline:2px dashed #777;outline-offset:-6px}
-.flip-area{position:relative;width:100%;height:100%;min-height:0;border:0;padding:0;border-radius:10px;display:block;background:#252525;perspective:900px;cursor:pointer}
-.has-preview .flip-area{flex:1 1 0%;height:auto;border-radius:10px 10px 0 0}
-.flip-inner{position:relative;display:block;width:100%;height:100%;transform-style:preserve-3d;transition:transform .42s cubic-bezier(.22,.7,.23,1)}
-.flip-inner.flipped{transform:rotateY(180deg)}
-.face{position:absolute;inset:0;overflow:hidden;border-radius:9px;display:grid;place-items:center;background:#252525;backface-visibility:hidden;-webkit-backface-visibility:hidden}
-.has-preview .face{border-radius:9px 9px 0 0}
-.face.back{transform:rotateY(180deg)}
-.face img{display:block;width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none}
-.face img.image-transfer{-webkit-user-drag:element}
+.image-open-area{position:relative;width:100%;height:100%;min-height:0;border:0;padding:0;border-radius:10px;display:grid;place-items:center;background:#252525;overflow:hidden;cursor:zoom-in}
+.has-preview .image-open-area{flex:1 1 0%;height:auto;border-radius:10px 10px 0 0}
+.image-open-area img{display:block;width:100%;height:100%;min-height:0;object-fit:contain;user-select:none;-webkit-user-drag:none}
+.image-open-area img.image-transfer{-webkit-user-drag:element}
 .image-label{position:absolute;left:7px;right:7px;bottom:7px;min-width:0;padding:6px 10px;border:1px solid #111;border-radius:7px;background:#272727e8;color:#e4e4e4;font-size:12px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;pointer-events:none}
 
 .card-delete{position:absolute;z-index:4;top:8px;right:8px;background:#292929ec}
@@ -77,8 +72,7 @@ body.reordering{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .block-body{font-size:13px;color:#bbb;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:8;overflow:hidden;min-height:0}
 .block-preview .block-title{font-size:13px}
 .block-preview .block-body{-webkit-line-clamp:2;font-size:12px}
-.card-frame.shaking{animation:shake .33s ease both}
-@keyframes shake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-5px)}40%,80%{transform:translateX(5px)}}
+
 dialog{color:var(--fg);background:#363636;border:2px solid #080808;border-radius:15px;box-shadow:0 18px 60px #0008;padding:20px;width:min(560px,calc(100% - 32px));max-height:calc(100dvh - 32px)}
 dialog::backdrop{background:#111b;backdrop-filter:blur(3px)}
 .editor-fields{display:grid;gap:12px}
@@ -180,7 +174,7 @@ dialog::backdrop{background:#111b;backdrop-filter:blur(3px)}
 .drag-ghost>.drawer-project{transition:transform .16s,filter .16s}
 .drag-ghost.lifted>.drawer-project{transform:scale(1.025) rotate(1.2deg);filter:drop-shadow(0 10px 12px #0009)}
 .drag-ghost.landing>.drawer-project{transform:none;filter:none;transition-duration:.22s}
-.reorderable-surface{-webkit-user-select:none;user-select:none}.reorderable-surface .flip-area,.reorderable-surface .block-content,.reorderable-surface .block-preview,.reorderable-surface .comic-card-image{cursor:grab}.reorderable-surface img.image-transfer{cursor:move}.reorderable-tab{touch-action:none;-webkit-user-select:none;user-select:none}.reorderable-tab:active{cursor:grabbing}.drag-ghost>.panel-pill{display:block;background:#454545;border:1.5px solid #111;box-shadow:0 3px 0 #111}.drag-ghost>.drawer-project{background:#363636;border-radius:10px}
+.reorderable-surface{-webkit-user-select:none;user-select:none}.reorderable-surface .image-open-area,.reorderable-surface .block-content,.reorderable-surface .block-preview,.reorderable-surface .comic-card-image{cursor:grab}.reorderable-surface img.image-transfer{cursor:move}.reorderable-tab{touch-action:none;-webkit-user-select:none;user-select:none}.reorderable-tab:active{cursor:grabbing}.drag-ghost>.panel-pill{display:block;background:#454545;border:1.5px solid #111;box-shadow:0 3px 0 #111}.drag-ghost>.drawer-project{background:#363636;border-radius:10px}
 @media(max-width:760px){.panel-pills{border-radius:22px}.panel-pill{padding:11px 15px;font-size:14px}.panel-switcher{margin-bottom:24px}}
 @media(max-width:420px){.panel-pills{gap:3px;padding:5px}.panel-pill,.import-pills .panel-pill{padding:10px 12px;font-size:13px}.drawer-project{gap:5px}.drawer-project-actions{gap:3px}}
 
@@ -287,6 +281,20 @@ body.reordering.dragging-background #app,body.reordering #sidebar.comic-dragging
 @media(max-width:580px){.toolbar-left .history-button{width:29px;height:29px}.toolbar-left .history-button svg{width:15px;height:15px}}
 .comic-toolbar .toolbar-left>.history-button{width:34px;height:34px}
 @media(max-width:680px){.comic-toolbar .toolbar-left>.history-button{width:28px;height:28px}.comic-toolbar .history-button svg{width:15px;height:15px}}
+/* Full viewport image preview; no content navigation or flip animation. */
+#imageViewerDialog{position:fixed;inset:0;width:100vw;width:100dvw;max-width:none;height:100vh;height:100dvh;max-height:none;margin:0;border:0;border-radius:0;padding:0;background:#181818;overflow:hidden}
+#imageViewerDialog[open]{display:grid;place-items:center}
+#imageViewerDialog::backdrop{background:#181818;backdrop-filter:none}
+.image-viewer-stage{width:100%;height:100%;display:grid;place-items:center;min-height:0;overflow:hidden}
+.image-viewer-stage img{display:block;width:100%;height:100%;min-height:0;object-fit:contain}
+#closeImageViewer{position:absolute;top:max(14px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right));z-index:2;background:#333e}
+.view-contents-pill{height:34px;min-width:0;flex:1;display:grid;place-items:center;border:1.5px solid var(--ink);border-radius:999px;background:#3d3d3d;box-shadow:0 2px 0 #0008;padding:0 9px;font-size:12px;font-weight:600;white-space:nowrap}
+.view-contents-pill:hover{background:#505050;color:#fff}
+.vault-viewer .character-card{grid-template-rows:auto 36px}
+.vault-viewer .character-card .card-actions{display:flex;align-items:center;gap:8px;justify-content:stretch}
+.vault-viewer .character-card .open-sheet{flex:none}
+@media(max-width:420px){.view-contents-pill{font-size:11px;padding:0 5px}.vault-viewer .character-card .card-actions{gap:5px}}
+
 /* Password access: viewers see reading/navigation only. */
 .vault-locked #app,.vault-locked #sidebar,.vault-locked #sidebarScrim{display:none!important}
 .locked-home{display:flex;justify-content:flex-end;padding:28px 32px;max-width:1760px;margin:auto}
@@ -324,9 +332,10 @@ body.reordering.dragging-background #app,body.reordering #sidebar.comic-dragging
 
 <input type="file" id="comicInput" accept="application/pdf,image/*,.pdf" multiple hidden aria-label="Import PDF or images">
 <input type="file" id="photoInput" accept="image/*" multiple hidden aria-label="Add images">
+<dialog id="imageViewerDialog" aria-label="Full size image"><div id="imageViewerStage" class="image-viewer-stage"></div><button type="button" id="closeImageViewer" class="circle" aria-label="Close image"></button></dialog>
 <dialog id="editorDialog" aria-label="Edit card">
 <form id="editorForm">
-<input type="file" id="editorPhotoInput" accept="image/*" multiple hidden aria-label="Add images to edit popup">
+<input type="file" id="editorPhotoInput" accept="image/*" hidden aria-label="Add image to edit popup">
 <div class="editor-fields">
 <label class="field"><span id="titleIcon"></span><input id="blockTitle" aria-label="Card title" placeholder="Title" autocomplete="off"></label>
 <div class="editor-images" id="editorImages" aria-label="Card images"></div>
@@ -634,6 +643,6 @@ THE SOFTWARE.
 
 Lucide panel-left icon: ISC license, https://lucide.dev/icons/panel-left
 -->
-<script src="./vault-app.js?v=3.8"></script>
+<script src="./vault-app.js?v=3.9"></script>
 </body>
 </html>

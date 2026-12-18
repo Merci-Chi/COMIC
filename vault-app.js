@@ -17,6 +17,7 @@ const icons={
  back:'<path d="m14.5 5-7 7 7 7"/>',
  arrow:'<path d="M4 12h15m-6-6 6 6-6 6"/>',
  trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/>',
+ copyAll:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2M2 10V5a3 3 0 0 1 3-3h5"/>',
  copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
  check:'<path d="m5 12 4 4L19 6"/>',
  x:'<path d="m6 6 12 12M18 6 6 18"/>',
@@ -29,26 +30,35 @@ const icons={
 };
 const icon=name=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[name]+'</svg>';
 const q=id=>document.getElementById(id);
-const app=q('app'),input=q('photoInput'),editor=q('editorDialog'),confirm=q('confirmDialog');
+const app=q('app'),input=q('photoInput'),editor=q('editorDialog'),confirm=q('confirmDialog'),imageViewer=q('imageViewerDialog');
 const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);
 const create=(tag,cls)=>{const node=document.createElement(tag);if(cls)node.className=cls;return node};
 function makeButton(name,label,cls='circle',action){const el=create('button',cls);el.type='button';el.className=cls;el.setAttribute('aria-label',label);el.innerHTML=icon(name);const editorOnly=['trash','grip','imagePlus','edit','plus','upload','copy','check','file','undo','redo'].includes(name);if(editorOnly)el.classList.add('editor-only');if(action)el.addEventListener('click',event=>{if(!editorOnly||canEdit())action(event)});return el}
 let characters=[],activePath=[],database=null,urls=[],urlByBlob=new WeakMap(),editTarget=null,editDraft=[],draftVersion=0,draftLoading=0,deletion=null,pickerTarget=null,feedbackTimer=0,draggedImage=null,dropHighlight=null;
 let pending=Promise.resolve(),ready,reorderSession=null;
-const shiftAnimations=new WeakMap(),visible=new Map();
+const shiftAnimations=new WeakMap();
 const HISTORY_LIMIT=50,undoStack=[],redoStack=[];
 let historyControls=null,selectedCard=null,cardClipboard=null;
 const clipboardCards=new Set();
 
 const imageList=arr=>Array.isArray(arr)?arr.filter(x=>x instanceof Blob):[];
 const labelsFor=(images,labels)=>images.map((_,i)=>typeof labels?.[i]==='string'?labels[i]:'');
-const newCard=(images=[],labels=[],title='',text='')=>({id:uid(),title,text,images:[...images],imageLabels:labelsFor(images,labels),children:[]});
+const newCard=(images=[],labels=[],title='',text='')=>normalizeNode({id:uid(),title,text,images:[...images],imageLabels:labelsFor(images,labels),children:[]});
 const textValue=card=>card?.text?.trim()?card.text:card?.title||'';
 const hasText=card=>!!(card?.title?.trim()||card?.text?.trim());
 const pathKey=path=>JSON.stringify(path);
 function normalizeNode(c){
- const images=imageList(c.images);
- return {...c,title:String(c.title||''),text:String(c.text||''),images,imageLabels:labelsFor(images,c.imageLabels),children:Array.isArray(c.children)?c.children.map(normalizeNode):[]}
+ const images=imageList(c.images),labels=labelsFor(images,c.imageLabels);
+ const children=Array.isArray(c.children)?c.children.map(normalizeNode):[];
+ // Preserve the first image as the cover. Any previously stacked images
+ // become individual child cards; stable IDs keep them consistent on reload.
+ const used=new Set(children.map(child=>child.id)),extras=[];
+ for(let i=1;i<images.length;i++){
+  const base=String(c.id)+'-image-'+(i+1);let id=base,n=1;
+  while(used.has(id))id=base+'-'+(++n);used.add(id);
+  extras.push({id,title:'',text:'',images:[images[i]],imageLabels:[labels[i]],children:[]})
+ }
+ return {...c,title:String(c.title||''),text:String(c.text||''),images:images.slice(0,1),imageLabels:labels.slice(0,1),children:[...extras,...children]}
 }
 function orderByKeys(items,keys,keyOf){
  const remaining=new Map(items.map(item=>[keyOf(item),item])),result=[];
@@ -61,26 +71,27 @@ function normalize(c){
  // card structure at every level. Retain the previous mixed sheet order.
  const legacyImage=c.image instanceof Blob&&!Array.isArray(c.images)?[c.image]:[];
  const inside=Array.isArray(c.images)?imageList(c.images):legacyImage;
- const covers=Array.isArray(c.coverImages)?imageList(c.coverImages).slice(0,2):legacyImage;
+ const covers=Array.isArray(c.coverImages)?imageList(c.coverImages):legacyImage;
  const items=[];
- if(inside.length)items.push({key:'portrait:'+c.id+':',card:{...newCard(inside,c.imageLabels),id:'portrait-'+c.id,role:'portrait-copy'}});
+ if(inside.length)items.push({key:'portrait:'+c.id+':',card:{id:'portrait-'+c.id,title:'',text:'',images:inside,imageLabels:labelsFor(inside,c.imageLabels),children:[],role:'portrait-copy'}});
  for(const b of c.blocks||[])items.push({key:'block:'+c.id+':'+b.id,card:normalizeNode({...b,children:[]})});
  for(const r of c.references||[])items.push({key:'reference:'+c.id+':'+r.id,card:normalizeNode({...r,children:[]})});
- return {vaultSchema:3,id:c.id,createdAt:c.createdAt||0,galleryOrder:c.galleryOrder,title:String(c.coverBlock?.title||''),text:String(c.coverBlock?.text||''),images:covers,imageLabels:labelsFor(covers,c.coverImageLabels),children:orderByKeys(items,c.sheetOrder,item=>item.key).map(item=>item.card)}
+ return normalizeNode({vaultSchema:3,id:c.id,createdAt:c.createdAt||0,galleryOrder:c.galleryOrder,title:String(c.coverBlock?.title||''),text:String(c.coverBlock?.text||''),images:covers,imageLabels:labelsFor(covers,c.coverImageLabels),children:orderByKeys(items,c.sheetOrder,item=>item.key).map(item=>item.card)})
 }
 function gallerySort(a,b){
  const aa=Number.isFinite(a.galleryOrder)?a.galleryOrder:Infinity,bb=Number.isFinite(b.galleryOrder)?b.galleryOrder:Infinity;
  return aa!==bb?aa-bb:(a.createdAt||0)-(b.createdAt||0)
 }
-function addOverflowImages(root,images,labels){
- if(!images.length)return root;
- const old=root.children.find(c=>c.role==='overflow');
- if(old)return {...root,children:root.children.map(c=>c.id===old.id?{...c,images:[...c.images,...images],imageLabels:[...c.imageLabels,...labelsFor(images,labels)]}:c)};
- return {...root,children:[{...newCard(images,labels),role:'overflow'},...root.children]}
+// Dropping more images on a populated card makes separate cards inside it,
+// never silently replaces or stacks its existing picture.
+function attachImages(card,images,labels){
+ if(!images.length)return card;
+ const empty=!card.images.length,offset=empty?1:0;
+ return {...card,images:empty?[images[0]]:card.images,imageLabels:empty?[labels[0]||'']:card.imageLabels,
+  children:[...card.children,...images.slice(offset).map((blob,i)=>newCard([blob],[labels[i+offset]||'']))]}
 }
 function rootCard(images=[],labels=[],title='',text=''){
- const base={...newCard(images.slice(0,2),labels.slice(0,2),title,text),vaultSchema:3,createdAt:Date.now()};
- return addOverflowImages(base,images.slice(2),labels.slice(2))
+ return {...newCard(images,labels,title,text),vaultSchema:3,createdAt:Date.now()}
 }
 // Image bytes are retained in memory for display and uploaded to private cloud storage.
 const BINARY_TAG='cv-binary-v1',FALLBACK_KEY='character-vault.local-fallback.v1',VIEW_KEY='character-vault.view.v1',NOTE_KEY='character-vault.notes-journal.v1';
@@ -325,7 +336,7 @@ async function saveMutation(nextCharacters,nextComics){
 }
 function resetEditHistory(){undoStack.length=0;redoStack.length=0;historyControls=null;selectedCard=null;cardClipboard=null;clipboardCards.clear()}
 function historyStep(direction){
- if(!canEdit()||editor.open||confirm.open||comicEditor.open||categoryDialog.open||accessDialog.open)return;
+ if(!canEdit()||modalOpen())return;
  if(reorderSession)abortReorder();
  // Queue pending notebook changes first, making them part of history.
  void flushAllNotes();
@@ -334,7 +345,7 @@ function historyStep(direction){
   if(!source.length)return;
   const state=source.pop();pushHistory(destination,historySnapshot());updateHistoryControls();
   await saveCloudState(state.characters,state.comics);
-  characters=state.characters;comics=state.comics;visible.clear();selectedCard=null;
+  characters=state.characters;comics=state.comics;selectedCard=null;
   if(activeComicId&&!projectById(activeComicId)){activeComicId=null;comicPageId=null;workspaceMode='comics'}
   if(comicPageId&&!projectById(activeComicId)?.panels[comicPanel]?.some(p=>p.id===comicPageId))comicPageId=null;
   render();feedback(true)
@@ -368,7 +379,7 @@ async function readOldBrowserVault(){
  })
 }
 function clearCloudMemory(){
- resetEditHistory();
+ if(imageViewer.open)imageViewer.close();clearImageViewer();resetEditHistory();
  clearTimeout(cloudRetryTimer);clearTimeout(viewTimer);cloudLoaded=false;cloudDirty=false;cloudConflict=false;
  for(const timer of noteTimers.values())clearTimeout(timer);noteTimers.clear();noteDrafts.clear();
  if(readerCleanup)readerCleanup();readerCleanup=null;releaseUrls();characters=[];comics=[];activePath=[];activeComicId=null;workspaceMode='vault';comicPageId=null;comicEditMode=false;comicPanel='original';readerPositions={};
@@ -397,8 +408,8 @@ async function revokeSession(token){
 function hideVault(){
  if(reorderSession)abortReorder();
  accessGeneration++;clearCloudMemory();cloudToken=null;cloudRole=null;accessBusy=false;setAccessLoading(false);
- for(const dialog of [editor,confirm,q('comicEditorDialog'),q('categoryDialog'),accessDialog])if(dialog?.open)dialog.close();
- editTarget=null;editDraft=[];deletion=null;pickerTarget=null;draggedImage=null;visible.clear();
+ for(const dialog of [imageViewer,editor,confirm,q('comicEditorDialog'),q('categoryDialog'),accessDialog])if(dialog?.open)dialog.close();
+ editTarget=null;editDraft=[];deletion=null;pickerTarget=null;draggedImage=null;clearImageViewer();
  q('editorImages').replaceChildren();q('blockTitle').value='';q('blockText').value='';q('comicTitleInput').value='';q('comicTextInput').value='';q('accessPassword').value='';
  setSidebar(false);app.replaceChildren();applyAccess();
 }
@@ -488,7 +499,7 @@ function render(){
  if(!cloudLoaded){app.replaceChildren();return}
  if(readerCleanup)readerCleanup();readerCleanup=null;if(reorderSession)abortReorder();clearInsertionMarker();clearDragHighlight();
  while(activePath.length&&!getNode(activePath))activePath.pop();
- if(!editor.open)releaseUrls();
+ if(!editor.open&&!imageViewer.open)releaseUrls();
  clipboardCards.clear();historyControls=null;app.replaceChildren();app.classList.toggle('comic-workspace-shell',workspaceMode==='comic');
  if(workspaceMode==='vault')renderGrid(activePath);else if(workspaceMode==='comics')renderComicLibrary();else renderComic();
  renderSidebar();scheduleViewSave()
@@ -499,67 +510,66 @@ function toolbar(left,...right){const bar=create('div','toolbar'),actions=create
  }actions.append(...right);actions.append(accessButton());bar.append(actions);return bar}
 function pick(target){if(target.kind==='editor'){q('editorPhotoInput').click();return}pickerTarget=target;input.click()}
 function setDropTarget(card,path){card._dropTarget={kind:'card',path:[...path]};card.dataset.dropTarget='true';card.dataset.cardKey=path.at(-1)}
-function markIndex(key,count){return count?Math.min(visible.get(key)||0,count-1):0}
-function shake(frame){frame.classList.remove('shaking');void frame.offsetWidth;frame.classList.add('shaking');frame.addEventListener('animationend',()=>frame.classList.remove('shaking'),{once:true})}
+function clearImageViewer(){q('imageViewerStage').replaceChildren()}
+function openImageViewer(blob,label){
+ if(!cloudLoaded||!blob)return;
+ clearImageViewer();const image=create('img');image.id='imageViewerImage';image.alt=label||'Image';image.draggable=false;q('imageViewerStage').append(image);durableImageSource(image,blob);
+ if(!imageViewer.open)imageViewer.showModal();
+ q('closeImageViewer').focus({preventScroll:true})
+}
+q('closeImageViewer').innerHTML=icon('x');
+q('closeImageViewer').addEventListener('click',()=>imageViewer.close());
+imageViewer.addEventListener('close',()=>{if(!imageViewer.open)clearImageViewer()});
+imageViewer.addEventListener('click',e=>{if(e.target===imageViewer||e.target===q('imageViewerStage'))imageViewer.close()});
 function blockText(card,preview=false,editAction=null){
  const value=textValue(card),content=makeButton('body',value?'Copy '+(card.title||'card'):'Edit card',preview?'block-preview':'block-content',()=>{if(cardClipboard?.cut)return;return value?copyText(value):editAction?.()});
  content.replaceChildren();const title=create('span','block-title'),body=create('span','block-body');title.textContent=card.title||'';body.textContent=card.text||'';
  if(title.textContent)content.append(title);if(body.textContent)content.append(body);return content
 }
 function makeCard(node,path){
- const card=create('article','vault-card');setDropTarget(card,path);wireClipboardCard(card,{kind:'character',path:[...path]});
- const frame=create('div','card-frame'),key=pathKey(path),available=node.images,labels=node.imageLabels;
- let current=markIndex(key,available.length),side=0,flipping=false,flipTimer=0;
- const pill=makeButton('copy',available.length?'Copy visible image':'Copy block','copy-pill');
- pill.disabled=!available.length&&!textValue(node);
- if(!available.length)frame.append(blockText(node,false,()=>showEditor(path)));
+ const card=create('article','vault-card character-card');setDropTarget(card,path);wireClipboardCard(card,{kind:'character',path:[...path]});
+ const frame=create('div','card-frame'),key=pathKey(path),blob=node.images[0],label=node.imageLabels[0]||'';
+ const pill=makeButton('copy',blob?'Copy visible image':'Copy block','copy-pill');
+ pill.disabled=!blob&&!textValue(node);
+ if(!blob)frame.append(blockText(node,false,()=>showEditor(path)));
  else{
   if(hasText(node))frame.classList.add('has-preview');
-  const flip=makeButton('image','Flip image','flip-area');flip.replaceChildren();
-  const inner=create('span','flip-inner'),faces=[create('span','face front'),create('span','face back')];
-  function fill(face,index){
-   face.replaceChildren();const blob=available[index],label=labels[index]||'';if(!blob)return;
-   const img=create('img');durableImageSource(img,blob);img.alt=label;img.draggable=false;
-   // The card is the default drag unit. Option/Alt is the deliberate gesture
-   // for moving the visible image alone into a different card.
-   if(canEdit())img.title='Drag to reorder. Option/Alt-drag to move image.';
-   const resetImageDrag=()=>{img.draggable=false;img.classList.remove('image-transfer')};
-   img.addEventListener('pointerdown',event=>{
-    const transfer=canEdit()&&event.altKey&&event.pointerType!=='touch'&&!flipping&&index===current;
-    img.draggable=!!transfer;img.classList.toggle('image-transfer',!!transfer);
-   });
-   img.addEventListener('pointerup',()=>{if(!draggedImage)resetImageDrag()});
-   img.addEventListener('pointercancel',()=>{if(!draggedImage)resetImageDrag()});
-   img.addEventListener('dragstart',event=>{
-    if(!canEdit()||!img.classList.contains('image-transfer')||reorderSession||flipping||index!==current){event.preventDefault();resetImageDrag();return}
-    clearDragHighlight();draggedImage={blob,key,label,path:[...path],index};event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('application/x-character-vault-image','1')
-   });
-   img.addEventListener('dragend',()=>{resetImageDrag();draggedImage=null;clearDragHighlight()});
-   face.append(img);
-   if(label){const caption=create('span','image-label');caption.textContent=label;face.append(caption)}
-  }
-  fill(faces[0],current);if(available.length>1)fill(faces[1],(current+1)%available.length);
-  inner.append(...faces);flip.append(inner);frame.append(flip);
-  flip.addEventListener('click',()=>{
-   if(flipping)return;if(available.length<2){shake(frame);return}
-   const next=(current+1)%available.length;side=1-side;fill(faces[side],next);current=next;visible.set(key,current);
-   flipping=true;inner.classList.toggle('flipped',side===1);
-   const finish=()=>{flipping=false;clearTimeout(flipTimer);inner.removeEventListener('transitionend',finish)};
-   inner.addEventListener('transitionend',finish);flipTimer=setTimeout(finish,reduceMotion()?0:460)
+  const preview=makeButton('image','View full image','image-open-area',()=>openImageViewer(blob,label||node.title));preview.replaceChildren();
+  const img=create('img');durableImageSource(img,blob);img.alt=label;img.draggable=false;
+  // Full card drag still reorders. Option/Alt drag transfers the one image.
+  if(canEdit())img.title='Drag to reorder. Option/Alt-drag to move image.';
+  const resetImageDrag=()=>{img.draggable=false;img.classList.remove('image-transfer')};
+  img.addEventListener('pointerdown',event=>{
+   const transfer=canEdit()&&event.altKey&&event.pointerType!=='touch';
+   img.draggable=!!transfer;img.classList.toggle('image-transfer',!!transfer);
   });
+  img.addEventListener('pointerup',()=>{if(!draggedImage)resetImageDrag()});
+  img.addEventListener('pointercancel',()=>{if(!draggedImage)resetImageDrag()});
+  img.addEventListener('dragstart',event=>{
+   if(!canEdit()||!img.classList.contains('image-transfer')||reorderSession){event.preventDefault();resetImageDrag();return}
+   clearDragHighlight();draggedImage={blob,key,label,path:[...path],index:0};event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('application/x-character-vault-image','1')
+  });
+  img.addEventListener('dragend',()=>{resetImageDrag();draggedImage=null;clearDragHighlight()});
+  preview.append(img);
+  if(label){const caption=create('span','image-label');caption.textContent=label;preview.append(caption)}
+  frame.append(preview);
   if(hasText(node))frame.append(blockText(node,true))
  }
  frame.append(makeButton('trash','Delete card','circle small card-delete danger',()=>askDelete(path)));
- pill.addEventListener('click',()=>{const blob=available[current];if(blob)copyImage(blob,pill);else if(textValue(node))copyText(textValue(node),pill)});
+ pill.addEventListener('click',()=>{if(blob)copyImage(blob,pill);else if(textValue(node))copyText(textValue(node),pill)});
  const actions=create('div','card-actions'),grip=makeButton('grip','Drag to reorder card','circle small grab-handle');wireReorderGrip(grip,card);wireReorderGrip(card,card,{surface:true});
- actions.append(grip,makeButton('imagePlus','Add images to card','circle small',()=>pick({kind:'card',path:[...path]})),makeButton('arrow','Open card sheet','circle small open-sheet',()=>openSheet(path)),makeButton('edit','Edit card','circle small',()=>showEditor(path)));
+ const arrow=makeButton('arrow','Open card sheet','circle small open-sheet',()=>openSheet(path));
+ actions.append(grip,makeButton('imagePlus','Add images to card','circle small',()=>pick({kind:'card',path:[...path]})));
+ if(!canEdit()){const contents=makeButton('body','View Contents','view-contents-pill',()=>openSheet(path));contents.replaceChildren(document.createTextNode('View Contents'));actions.append(contents)}
+ actions.append(arrow,makeButton('edit','Edit card','circle small',()=>showEditor(path)));
  card.append(frame,pill,actions);return card
 }
 function renderGrid(path){
  app.setAttribute('aria-label',path.length?'Card sheet':'Character gallery');
  const items=getCards(path),parent=[...path],plus=makeButton('plus','Add card','circle',()=>showEditor(null,parent));
  const back=path.length?makeButton('back','Back one level','circle',closeSheet):null;
- app.append(toolbar(back,...(items.length?[plus]:[])));
+ const copyAll=makeButton('copyAll','Copy all images','circle copy-all-images',()=>copyAllImages(items.map(c=>c.images[0]).filter(Boolean),copyAll));copyAll.title='Copy all images on this page';copyAll.disabled=!items.some(c=>c.images.length);
+ app.append(toolbar(back,...(items.length?[plus]:[]),copyAll));
  if(!items.length){const empty=create('div','empty');empty.append(makeButton('plus','Add card','circle large',()=>showEditor(null,parent)));app.append(empty);return}
  const grid=create('div','gallery');grid._orderScope={path:parent};
  for(const node of items)grid.append(makeCard(node,[...parent,node.id]));
@@ -765,11 +775,7 @@ function addImages(files,target,sourceLabels=[]){
    const parent=target.path,added=images.map((image,i)=>parent.length?newCard([image],[labels[i]]):{...rootCard([image],[labels[i]]),createdAt:Date.now()+i});
    await appendCards(parent,added)
   }else if(target.kind==='card'){
-   await updateNode(target.path,c=>{
-    const all=[...c.images,...images],allLabels=[...c.imageLabels,...labels];
-    if(target.path.length===1)return addOverflowImages({...c,images:all.slice(0,2),imageLabels:allLabels.slice(0,2)},all.slice(2),allLabels.slice(2));
-    return {...c,images:all,imageLabels:allLabels}
-   })
+   await updateNode(target.path,c=>attachImages(c,images,labels))
   }
   render();feedback(!invalid)
  }).catch(()=>feedback(false))
@@ -777,9 +783,9 @@ function addImages(files,target,sourceLabels=[]){
 input.addEventListener('change',()=>{const files=Array.from(input.files||[]),target=pickerTarget;input.value='';pickerTarget=null;addImages(files,target)});
 q('editorPhotoInput').addEventListener('change',()=>{const field=q('editorPhotoInput'),files=Array.from(field.files||[]);field.value='';addEditorImages(files,[])});
 function showEditor(path=null,parentPath=activePath){
- const node=path?getNode(path):null;if(path&&!node)return;
+ if(!canEdit())return;const node=path?getNode(path):null;if(path&&!node)return;
  editTarget={path:path?[...path]:null,parentPath:[...parentPath]};draftVersion++;
- editDraft=node?node.images.map((blob,i)=>({blob,label:node.imageLabels[i]||'',added:false})):[];
+ editDraft=node?node.images.slice(0,1).map((blob,i)=>({blob,label:node.imageLabels[i]||'',added:false})):[];
  q('blockTitle').value=node?.title||'';q('blockText').value=node?.text||'';q('saveEditor').disabled=false;
  renderEditorImages();editor.showModal();q('blockTitle').focus()
 }
@@ -791,14 +797,14 @@ function renderEditorImages(){
   const label=create('input','editor-image-label');label.type='text';label.value=item.label;label.placeholder='Label';label.maxLength=160;label.setAttribute('aria-label','Image label');label.addEventListener('input',()=>{item.label=label.value});
   mini.append(preview,label);list.append(mini)
  }
- const add=makeButton('imagePlus','Add images','editor-add',()=>pick({kind:'editor'}));list.append(add)
+ if(!editDraft.length){const add=makeButton('imagePlus','Add image','editor-add',()=>pick({kind:'editor'}));list.append(add)}
 }
 async function addEditorImages(files,sourceLabels){
- if(!editor.open)return;const version=draftVersion;draftLoading++;q('saveEditor').disabled=true;
+ if(!editor.open||editDraft.length||draftLoading||!files.length)return;if(files.length>1){feedback(false);return}const version=draftVersion;draftLoading++;q('saveEditor').disabled=true;
  try{
   const {images,labels,invalid}=await collectImages(files,sourceLabels);
   if(version!==draftVersion||!editor.open)return;
-  editDraft.push(...images.map((blob,i)=>({blob,label:labels[i],added:true})));renderEditorImages();
+  editDraft=images.slice(0,1).map((blob,i)=>({blob,label:labels[i],added:true}));renderEditorImages();
   if(invalid)feedback(false)
  }catch{feedback(false)}finally{draftLoading--;if(!draftLoading&&editor.open)q('saveEditor').disabled=false}
 }
@@ -807,15 +813,10 @@ editor.addEventListener('close',()=>{draftVersion++;editDraft=[];editTarget=null
 q('editorForm').addEventListener('submit',e=>{
  e.preventDefault();const d=editTarget;if(!d||draftLoading)return;
  const title=q('blockTitle').value.trim(),text=q('blockText').value,draft=editDraft.map(item=>({...item,label:item.label.trim().slice(0,160)}));
- const images=draft.map(i=>i.blob),labels=draft.map(i=>i.label);q('saveEditor').disabled=true;
+ const images=draft.slice(0,1).map(i=>i.blob),labels=draft.slice(0,1).map(i=>i.label);q('saveEditor').disabled=true;
  queue(async()=>{
   if(d.path){
-   await updateNode(d.path,c=>{
-    const updated={...c,title,text,images:d.path.length===1?images.slice(0,2):images,imageLabels:d.path.length===1?labels.slice(0,2):labels};
-    if(d.path.length!==1)return updated;
-    return addOverflowImages(updated,images.slice(2),labels.slice(2))
-   });
-   visible.delete(pathKey(d.path))
+   await updateNode(d.path,c=>({...c,title,text,images,imageLabels:labels}))
   }else{
    const card=d.parentPath.length?newCard(images,labels,title,text):rootCard(images,labels,title,text);
    await appendCards(d.parentPath,[card])
@@ -827,7 +828,7 @@ function askDelete(path){comicDeleteTarget=null;deletion=[...path];q('confirmMes
 q('cancelDelete').addEventListener('click',()=>confirm.close());
 q('confirmDelete').addEventListener('click',()=>{
  const path=deletion,comicTarget=comicDeleteTarget;if(!path&&!comicTarget)return;q('confirmDelete').disabled=true;
- queue(async()=>{if(comicTarget){await removeComicTarget(comicTarget);comicDeleteTarget=null}else{await removeCard(path);visible.delete(pathKey(path))}confirm.close();render();feedback(true)}).catch(()=>feedback(false)).finally(()=>q('confirmDelete').disabled=false)
+ queue(async()=>{if(comicTarget){await removeComicTarget(comicTarget);comicDeleteTarget=null}else{await removeCard(path)}confirm.close();render();feedback(true)}).catch(()=>feedback(false)).finally(()=>q('confirmDelete').disabled=false)
 });
 async function copyText(text,pill=null){if(!canEdit())return;cardClipboard=null;refreshCardSelection();
  try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);else{const field=create('textarea');field.value=text;field.style.cssText='position:fixed;opacity:0;left:0;top:0';document.body.append(field);field.select();const ok=document.execCommand('copy');field.remove();if(!ok)throw Error('Copy failed')}if(pill)pillFeedback(pill,true);else feedback(true)}
@@ -838,6 +839,48 @@ async function pngBlob(blob){
  const url=URL.createObjectURL(blob);try{const img=new Image;await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=url});const canvas=create('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;const ctx=canvas.getContext('2d');if(!ctx)throw Error('Canvas unavailable');ctx.drawImage(img,0,0);return await new Promise((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(Error('Conversion failed')),'image/png'))}finally{URL.revokeObjectURL(url)}
 }
 async function copyImage(blob,pill){if(!canEdit())return;cardClipboard=null;refreshCardSelection();try{if(!navigator.clipboard?.write||typeof ClipboardItem==='undefined')throw Error('Image clipboard unavailable');await navigator.clipboard.write([new ClipboardItem({'image/png':pngBlob(blob)})]);pillFeedback(pill,true)}catch{pillFeedback(pill,false)}}
+function supportsSeparateClipboardImages(){
+ const ua=navigator.userAgent||'';
+ return /Mac/.test(navigator.platform||'')&&/Safari/.test(ua)&&!/Chrome|Chromium|CriOS|Edg|OPR|FxiOS/.test(ua)
+}
+async function imageContactSheet(blobs){
+ if(blobs.length===1)return pngBlob(blobs[0]);
+ const cols=Math.ceil(Math.sqrt(blobs.length)),rows=Math.ceil(blobs.length/cols);
+ const cell=Math.max(1,Math.min(1200,Math.floor(4096/Math.max(cols,rows)))),gap=Math.min(12,Math.floor(cell*.025));
+ const canvas=create('canvas');canvas.width=cols*cell;canvas.height=rows*cell;
+ const ctx=canvas.getContext('2d');if(!ctx)throw Error('Image clipboard unavailable');
+ try{
+  for(const [i,blob] of blobs.entries()){
+   if(brokenBlobs.has(blob))throw Error('Image unavailable');
+   const url=URL.createObjectURL(blob);
+   try{
+    const image=new Image;await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;image.src=url});
+    if(!image.naturalWidth||!image.naturalHeight)throw Error('Image unavailable');
+    const size=cell-gap*2,scale=Math.min(size/image.naturalWidth,size/image.naturalHeight),w=image.naturalWidth*scale,h=image.naturalHeight*scale;
+    ctx.drawImage(image,(i%cols)*cell+(cell-w)/2,Math.floor(i/cols)*cell+(cell-h)/2,w,h)
+   }finally{URL.revokeObjectURL(url)}
+  }
+  return await canvasBlob(canvas,'image/png')
+ }finally{canvas.width=canvas.height=1}
+}
+async function copyAllImages(blobs,button){
+ if(!cloudLoaded||!blobs.length||button.disabled)return;
+ if(!navigator.clipboard?.write||typeof ClipboardItem==='undefined'){feedback(false);return}
+ button.disabled=true;cardClipboard=null;refreshCardSelection();
+ const separate=blobs.length>1&&supportsSeparateClipboardImages()&&!button._combinedFallback;
+ try{
+  const items=separate?blobs.map(blob=>new ClipboardItem({'image/png':pngBlob(blob)})):[new ClipboardItem({'image/png':imageContactSheet(blobs)})];
+  await navigator.clipboard.write(items);button.innerHTML=icon('check');feedback(true);
+  setTimeout(()=>{if(button.isConnected)button.innerHTML=icon('copyAll')},900)
+ }catch{
+  // Some pasteboards reject multiple items. Retry as a contact sheet
+  // with a new user gesture if the browser won't allow this fallback now.
+  if(separate){
+   button._combinedFallback=true;button.title='Copy all images as one image';
+   try{await navigator.clipboard.write([new ClipboardItem({'image/png':imageContactSheet(blobs)})]);feedback(true)}catch{feedback(false)}
+  }else feedback(false)
+ }finally{button.disabled=false}
+}
 // Move, rather than clone, an existing image. A source with its own notes or
 // children stays intact. Empty image-only cards are removed after a move.
 async function commitVault(next){await persistVaultTree(next)}
@@ -856,7 +899,6 @@ function moveVaultImage(source,target){
  if(!source.path||source.key===pathKey(target.path))return;
  queue(async()=>{
   const original=getNode(source.path);if(!original||original.images[source.index]!==source.blob)throw Error('Image no longer available');
-  if(target.kind==='card'&&target.path.length===1&&getNode(target.path)?.images.length>=2)throw Error('The outside card already has two images');
   if(target.kind==='card'&&!getNode(target.path))throw Error('Destination unavailable');
   const sameParent=target.kind==='background'&&pathKey(source.path.slice(0,-1))===pathKey(target.path);
   let next=characters;
@@ -867,10 +909,10 @@ function moveVaultImage(source,target){
    const remaining=original.images.filter((_,i)=>i!==source.index),labels=original.imageLabels.filter((_,i)=>i!==source.index);
    if(!remaining.length&&!hasText(original)&&!original.children.length)next=treeRemove(next,source.path);
    else next=treeChange(next,source.path,c=>({...c,images:remaining,imageLabels:labels}));
-   if(target.kind==='card')next=treeChange(next,target.path,c=>({...c,images:[...c.images,source.blob],imageLabels:[...c.imageLabels,source.label||'']}));
+   if(target.kind==='card')next=treeChange(next,target.path,c=>attachImages(c,[source.blob],[source.label||'']));
    else next=treeAppend(next,target.path,target.path.length?newCard([source.blob],[source.label]):rootCard([source.blob],[source.label]))
   }
-  await commitVault(orderedRoots(next));visible.delete(source.key);render();feedback(true)
+  await commitVault(orderedRoots(next));render();feedback(true)
  }).catch(error=>{console.warn(error);feedback(false)})
 }
 // Comic library: one independent, ordered page collection per panel.
@@ -1369,8 +1411,8 @@ function comicDropTarget(e){
 window.addEventListener('dragover',e=>{
  if(reorderSession){e.preventDefault();if(e.dataTransfer)e.dataTransfer.dropEffect='none';clearDragHighlight();return}
  if(!hasImages(e))return;e.preventDefault();if(!canEdit())return;
- if(confirm.open||comicEditor.open||categoryDialog.open){e.dataTransfer.dropEffect='none';clearDragHighlight();return}
- if(editor.open){e.dataTransfer.dropEffect=draggedImage?'none':'copy';clearDragHighlight();q('editorImages').classList.add('editor-dragging');return}
+ if(imageViewer.open||confirm.open||comicEditor.open||categoryDialog.open){e.dataTransfer.dropEffect='none';clearDragHighlight();return}
+ if(editor.open){clearDragHighlight();e.dataTransfer.dropEffect=draggedImage||editDraft.length||draftLoading?'none':'copy';if(e.dataTransfer.dropEffect==='copy')q('editorImages').classList.add('editor-dragging');return}
  if(isDrawerTarget(e)){clearDragHighlight();drawer.classList.add('comic-dragging');e.dataTransfer.dropEffect=draggedImage?'none':'copy';return}
  if(workspaceMode!=='vault'){
   const card=comicTargetCard(e);clearDragHighlight();if(card){dropHighlight=card;card.classList.add('drop-target')}else document.body.classList.add('dragging-background');
@@ -1386,7 +1428,7 @@ window.addEventListener('dragleave',e=>{if(e.relatedTarget==null&&(e.clientX<=0|
 window.addEventListener('drop',e=>{
  if(reorderSession){e.preventDefault();clearDragHighlight();return}
  if(!hasImages(e))return;e.preventDefault();if(!canEdit())return;const card=targetCard(e),source=draggedImage,comicTarget=comicDropTarget(e);draggedImage=null;clearDragHighlight();
- if(confirm.open||comicEditor.open||categoryDialog.open||reorderSession)return;
+ if(imageViewer.open||confirm.open||comicEditor.open||categoryDialog.open||reorderSession)return;
  const files=Array.from(e.dataTransfer.files||[]);
  if(editor.open){if(!source)addImages(files,{kind:'editor'});return}
  if(source){if(!comicTarget)moveVaultImage(source,card?card._dropTarget:{kind:'background',path:[...activePath]});return}
@@ -1423,13 +1465,13 @@ function selectionInView(){
  return null
 }
 function editableTarget(target){return !!target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])')||!!target?.isContentEditable}
-function modalOpen(){return editor.open||comicEditor.open||categoryDialog.open||confirm.open||accessDialog.open}
+function modalOpen(){return imageViewer.open||editor.open||comicEditor.open||categoryDialog.open||confirm.open||accessDialog.open}
 function currentCard(target){
  if(target.kind==='character')return getNode(target.path);
  const p=projectById(target.projectId);return target.kind==='chapter'?p:p?.panels[target.panel]?.find(x=>x.id===target.pageId)
 }
 function clipboardText(item,target){
- if(target.kind==='character')return textValue(item)||item.imageLabels?.[markIndex(pathKey(target.path),item.images.length)]||'Character Vault card';
+ if(target.kind==='character')return textValue(item)||item.imageLabels?.[0]||'Character Vault card';
  return item.text||item.title||'Character Vault card'
 }
 function writeCardClipboard(e,cut){
@@ -1447,8 +1489,7 @@ function cloneCharacterCard(node){
 }
 function characterCardForParent(card,parent){
  if(parent.length){const {galleryOrder,vaultSchema,createdAt,...child}=card;return child}
- const root={...card,vaultSchema:3,createdAt:Date.now(),images:card.images.slice(0,2),imageLabels:card.imageLabels.slice(0,2)};
- return addOverflowImages(root,card.images.slice(2),card.imageLabels.slice(2))
+ return {...normalizeNode(card),vaultSchema:3,createdAt:Date.now()}
 }
 function cloneChapter(chapter){
  return {...chapter,id:uid(),createdAt:Date.now(),title:chapter.title+' copy',panelOrder:[...chapter.panelOrder],sectionTitles:{...chapter.sectionTitles},notes:{...chapter.notes},panels:Object.fromEntries(PANELS.map(key=>[key,chapter.panels[key].map(page=>({...page,id:uid()}))]))}
@@ -1542,6 +1583,7 @@ window.addEventListener('keydown',e=>{
  if(e.key!=='Escape')return;
  if(cardClipboard?.cut&&!modalOpen()){cardClipboard=null;refreshCardSelection();e.preventDefault();return}
  if(reorderSession){e.preventDefault();abortReorder();return}
+ if(imageViewer.open){e.preventDefault();imageViewer.close();return}
  if(editor.open||comicEditor.open||categoryDialog.open||confirm.open)return;
  if(sidebarOpen){setSidebar(false);return}
  if(workspaceMode==='vault'&&activePath.length)closeSheet();
