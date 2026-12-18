@@ -1,0 +1,2 @@
+[functions.comic-vault]
+verify_jwt = false
