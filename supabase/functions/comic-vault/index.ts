@@ -92,6 +92,14 @@ function referenced(value: unknown, result = new Set<string>()): Set<string> {
   }
   Object.values(obj).forEach(v => referenced(v, result)); return result;
 }
+// Project notes are editor-only. Never include them in viewer responses or
+// use private note references to authorize a viewer's file download.
+function viewerSnapshot(snapshot: { characters: unknown[]; comics: Record<string, unknown>[] }) {
+  return {
+    characters: snapshot.characters,
+    comics: snapshot.comics.map(({ notes: _privateNotes, ...comic }) => comic),
+  };
+}
 async function getState() {
   const { data, error } = await supabase.from(table).select("revision,snapshot").eq("id", true).single();
   if (error) throw error; return data;
@@ -109,12 +117,15 @@ Deno.serve(async (req: Request) => {
       if (error) throw error;
       return json({ ok: true });
     }
-    if (action === "state" && req.method === "GET") return json(await getState());
+    if (action === "state" && req.method === "GET") {
+      const state = await getState();
+      return json(role === "editor" ? state : { revision: state.revision, snapshot: viewerSnapshot(state.snapshot) });
+    }
     if (action === "file" && req.method === "GET") {
       const path = url.searchParams.get("path");
       if (!validPath(path)) return json({ error: "Invalid file." }, 400);
       // Viewers can download only files referenced by the current published snapshot.
-      if (role === "viewer" && !referenced((await getState()).snapshot).has(path)) return json({ error: "Not found." }, 404);
+      if (role === "viewer" && !referenced(viewerSnapshot((await getState()).snapshot)).has(path)) return json({ error: "Not found." }, 404);
       const { data, error } = await supabase.storage.from(bucket).download(path);
       if (error || !data) {
         const status = Number((error as { statusCode?: string; status?: number } | null)?.statusCode || (error as { status?: number } | null)?.status || 0);

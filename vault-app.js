@@ -338,7 +338,7 @@ async function loadCloud({allowMigration=true}={}){
   const previous=await readOldBrowserVault();
   if((previous?.characters?.length||previous?.comics?.length)&&window.confirm('Move the existing vault from this browser into Supabase? The old copy will be left intact.')){
    characters=(await decodeValue(previous.characters)).map(normalize).sort(gallerySort);comics=(await decodeValue(previous.comics)).map(normalizeProject).sort(gallerySort);
-   const journal=legacyJson(NOTE_KEY,{});for(const entry of Object.values(journal)){const p=comics.find(c=>c.id===entry?.projectId);if(p&&PANELS.includes(entry.panel)&&typeof entry.value==='string')p.notes[entry.panel]=entry.value}
+   const journal=legacyJson(NOTE_KEY,{});for(const entry of Object.values(journal)){const p=comics.find(c=>c.id===entry?.projectId);if(p&&PANELS.includes(entry.panel)&&typeof entry.value==='string')p.notes={shared:mergeSharedNotes(p.notes,entry.value)}}
    await connectOldComics();if(cloudRevision===0)await saveCloudState(characters,comics)
   }
  }
@@ -844,7 +844,19 @@ function setBusy(message){busyCount++;q('busyMessage').textContent=message;q('bu
 function clearBusy(){busyCount=Math.max(0,busyCount-1);if(!busyCount)q('busy').classList.remove('show')}
 function comicStore(records,remove=false){return persist(records,remove,'comics')}
 function projectById(id){return comics.find(c=>c.id===id)}
-function newProject(title='Untitled'){return {id:uid(),title,createdAt:Date.now(),connectedSchema:1,panelOrder:[...PANELS],panels:emptyPanels(),sectionTitles:{},notes:{}}}
+// A single private notebook per connected comic. Legacy distinct texts are
+// combined without deleting any note or repeating identical notes.
+function mergeSharedNotes(...sources){
+ const seen=new Set(),parts=[];
+ const add=value=>{if(typeof value==='string'&&value.trim()&&!seen.has(value.trim())){seen.add(value.trim());parts.push(value)}};
+ for(const source of sources){
+  if(typeof source==='string'){add(source);continue}
+  if(!source||typeof source!=='object')continue;
+  for(const key of ['shared',...PANELS,'full',...Object.keys(source)])add(source[key])
+ }
+ return parts.join('\n\n')
+}
+function newProject(title='Untitled'){return {id:uid(),title,createdAt:Date.now(),connectedSchema:1,panelOrder:[...PANELS],panels:emptyPanels(),sectionTitles:{},notes:{shared:''}}}
 function normalizeProject(p){
  const panels=emptyPanels();
  for(const key of PANELS)if(Array.isArray(p.panels?.[key]))panels[key]=[...p.panels[key]];
@@ -858,7 +870,7 @@ function normalizeProject(p){
   if(typeof p.sectionTitles?.[key]==='string')sectionTitles[key]=p.sectionTitles[key];
   else if(panels[key].length)sectionTitles[key]=String(p.title||PANEL_NAMES[key])
  }
- return {...p,title:String(p.title||'Untitled'),panelOrder:panelOrderFor(p),panels,sectionTitles,notes:p.notes&&typeof p.notes==='object'?{...p.notes}:{}}
+ return {...p,title:String(p.title||'Untitled'),panelOrder:panelOrderFor(p),panels,sectionTitles,notes:{shared:mergeSharedNotes(p.notes)}}
 }
 function sharedComic(){return comics[0]||null}
 function sectionTaken(p,key){return !!p&&(Object.prototype.hasOwnProperty.call(p.sectionTitles||{},key)||!!p.panels?.[key]?.length)}
@@ -870,21 +882,21 @@ async function connectOldComics(){
  if(!comics.length)return;
  if(comics.length===1&&comics[0].connectedSchema===1)return;
  const old=[...comics],base=old.find(p=>p.connectedSchema===1)||old.find(p=>sectionTaken(p,'original'))||old[0];
- const linked={...base,connectedSchema:1,sectionTitles:{},panels:emptyPanels(),notes:{},legacyComicIds:[...new Set(old.flatMap(p=>[p.id,...(p.legacyComicIds||[])]))]};
+ const linked={...base,connectedSchema:1,sectionTitles:{},panels:emptyPanels(),notes:{shared:''},legacyComicIds:[...new Set(old.flatMap(p=>[p.id,...(p.legacyComicIds||[])]))]};
  const seen=Object.fromEntries(PANELS.map(key=>[key,new Set()]));
  const ordered=[base,...old.filter(p=>p!==base)];
  for(const project of ordered){
   for(const key of PANELS){
    if(sectionTaken(project,key)&&!sectionTaken(linked,key))linked.sectionTitles[key]=sectionTitle(project,key);
    for(const page of project.panels[key])if(!seen[key].has(page.id)){seen[key].add(page.id);linked.panels[key].push(page)}
-   const note=project.notes?.[key];if(typeof note==='string'&&note.trim()&&!linked.notes[key]?.includes(note))linked.notes[key]=[linked.notes[key],note].filter(Boolean).join('\n\n')
   }
  }
+ linked.notes.shared=mergeSharedNotes(...ordered.map(project=>project.notes));
  // Keep blank legacy cards instead of silently discarding a named document.
  for(const project of ordered.filter(p=>!assignedSections(p).length&&p.connectedSchema!==1)){
   const key=freeSections(linked)[0];
   if(key)linked.sectionTitles[key]=project.title;
-  else linked.notes.original=[linked.notes.original,'Previous document: '+project.title].filter(Boolean).join('\n\n')
+  else linked.notes.shared=mergeSharedNotes(linked.notes,'Previous document: '+project.title)
  }
  await commitComicCollection([linked])
 }
@@ -988,8 +1000,7 @@ function movePanelContents(p,from,to){
   await updateComic(p.id,current=>{
    if(sectionTaken(current,to)||!sectionTaken(current,from))return current;
    const sectionTitles={...current.sectionTitles,[to]:sectionTitle(current,from)};delete sectionTitles[from];
-   const notes={...current.notes,[to]:[current.notes[to],current.notes[from]].filter(Boolean).join('\n\n')};delete notes[from];
-   return {...current,sectionTitles,notes,panels:{...current.panels,[from]:[],[to]:current.panels[from]}}
+   return {...current,sectionTitles,panels:{...current.panels,[from]:[],[to]:current.panels[from]}}
   });
   comicPanel=to;comicPageId=null;render();feedback(true)
  }).catch(()=>feedback(false))
@@ -1082,10 +1093,9 @@ q('comicEditorForm').addEventListener('submit',event=>{
 function askComicDelete(target){comicDeleteTarget={...target};deletion=null;confirm.showModal();q('cancelDelete').focus()}
 async function removeComicTarget(target){
  if(target.kind==='section'){
-  await updateComic(target.projectId,p=>{const sectionTitles={...p.sectionTitles},notes={...p.notes};delete sectionTitles[target.panel];delete notes[target.panel];
-   return {...p,sectionTitles,notes,panels:{...p.panels,[target.panel]:[]}}
+  await updateComic(target.projectId,p=>{const sectionTitles={...p.sectionTitles};delete sectionTitles[target.panel];
+   return {...p,sectionTitles,panels:{...p.panels,[target.panel]:[]}}
   });
-  const key=noteKey(target.projectId,target.panel);clearTimeout(noteTimers.get(key));noteTimers.delete(key);noteDrafts.delete(key);
   if(comicPanel===target.panel)comicPageId=null
  }else await updateComic(target.projectId,p=>({...p,panels:{...p.panels,[target.panel]:p.panels[target.panel].filter(c=>c.id!==target.pageId)}}))
 }
@@ -1336,34 +1346,36 @@ window.addEventListener('keydown',e=>{
  else if(workspaceMode==='comic'){if(comicPageId){comicPageId=null;render()}else goComicLibrary()}
 });
 for(const [id,name] of Object.entries({titleIcon:'title',bodyIcon:'body',cancelEditor:'x',saveEditor:'check',comicTitleIcon:'title',comicTextIcon:'body',cancelComicEditor:'x',saveComicEditor:'check',confirmSymbol:'trash',cancelDelete:'x',confirmDelete:'check'}))q(id).innerHTML=icon(name);
-// Notes are independent for each section; a synchronous journal
-// protects the latest keystrokes until the IndexedDB transaction completes.
+// One shared editor-only notebook per comic. Drafts stay in memory until the
+// cloud write completes, regardless of which panel is currently open.
 const noteDrafts=new Map(),noteTimers=new Map();
 let readerCleanup=null,minimapRefresh=null,readerPositions={},viewTimer=0;
 const noteKey=(id,panel)=>JSON.stringify([id,panel]);
-function noteUpdate(projectId,panel,value){
+const sharedNoteKey=id=>JSON.stringify([id,'shared']);
+function noteUpdate(projectId,value){
  if(!canEdit())return;
- const key=noteKey(projectId,panel),entry={projectId,panel,value,updatedAt:Date.now()};noteDrafts.set(key,entry);
+ const key=sharedNoteKey(projectId),entry={projectId,value,updatedAt:Date.now()};noteDrafts.set(key,entry);
  clearTimeout(noteTimers.get(key));noteTimers.set(key,setTimeout(()=>saveNoteEntry(key),180));setCloudStatus('saving')
 }
 function saveNoteEntry(key){
  clearTimeout(noteTimers.get(key));noteTimers.delete(key);const entry=noteDrafts.get(key);if(!entry)return Promise.resolve();
  return queue(async()=>{
   if(!projectById(entry.projectId)||noteDrafts.get(key)!==entry)return;
-  await updateComic(entry.projectId,p=>({...p,notes:{...p.notes,[entry.panel]:entry.value}}));
+  await updateComic(entry.projectId,p=>({...p,notes:{shared:entry.value}}));
   // updateComic retains the new note in memory even when the cloud write fails; automatic retries include it.
   if(noteDrafts.get(key)===entry)noteDrafts.delete(key)
  }).catch(error=>{console.warn(error);setCloudStatus('unsaved','Not saved')})
 }
 async function flushAllNotes(){await Promise.all([...noteDrafts.keys()].map(saveNoteEntry))}
-function makeNotesPanel(p,panel){
- const aside=create('aside','notes-panel');aside.setAttribute('aria-label',PANEL_NAMES[panel]+' notes');
+function makeNotesPanel(p){
+ if(!canEdit())return null;
+ const aside=create('aside','notes-panel editor-only');aside.setAttribute('aria-label','Comic notes');
  const heading=create('div','notes-heading');heading.append(document.createTextNode('Notes'));
  const copy=makeButton('copy','Copy notes','circle small',()=>copyText(field.value));heading.append(copy);
- const field=create('textarea','notes-field');field.placeholder='Notes…';field.setAttribute('aria-label',PANEL_NAMES[panel]+' notes');
- field.value=noteDrafts.get(noteKey(p.id,panel))?.value??p.notes?.[panel]??'';field.readOnly=!canEdit();
- field.addEventListener('input',()=>noteUpdate(p.id,panel,field.value));
- field.addEventListener('blur',()=>{const key=noteKey(p.id,panel);if(noteDrafts.has(key))saveNoteEntry(key)});
+ const field=create('textarea','notes-field');field.placeholder='Notes…';field.setAttribute('aria-label','Comic notes');
+ field.value=noteDrafts.get(sharedNoteKey(p.id))?.value??p.notes?.shared??'';
+ field.addEventListener('input',()=>noteUpdate(p.id,field.value));
+ field.addEventListener('blur',()=>{const key=sharedNoteKey(p.id);if(noteDrafts.has(key))saveNoteEntry(key)});
  aside.append(heading,field);return aside
 }
 function getViewState(){
@@ -1445,8 +1457,8 @@ function mountMinimap(workspace,scroll,content,pages,p,panel,focusId,edit=false)
  requestAnimationFrame(fit)
 }
 function renderReadingWorkspace(p,pages,focusId=null){
- const workspace=create('div','reading-workspace');
- workspace.append(makeNotesPanel(p,comicPanel));
+ const workspace=create('div','reading-workspace'+(canEdit()?'':' no-notes'));
+ if(canEdit())workspace.append(makeNotesPanel(p));
  const scroll=create('section','reader-scroll'),content=create('div','reader-column');
  scroll.setAttribute('aria-label','Document reader');scroll.tabIndex=0;
  if(pages.length){for(const page of pages)content.append(renderPageBody(page,!!focusId))}
@@ -1455,8 +1467,8 @@ function renderReadingWorkspace(p,pages,focusId=null){
  mountMinimap(workspace,scroll,content,pages,p,comicPanel,focusId)
 }
 function renderEditingWorkspace(p,grid,pages){
- const workspace=create('div','reading-workspace edit-reading');
- workspace.append(makeNotesPanel(p,comicPanel));
+ const workspace=create('div','reading-workspace edit-reading'+(canEdit()?'':' no-notes'));
+ if(canEdit())workspace.append(makeNotesPanel(p));
  const scroll=create('section','reader-scroll');scroll.append(grid);workspace.append(scroll);app.append(workspace);
  mountMinimap(workspace,scroll,grid,pages,p,comicPanel,null,true)
 }

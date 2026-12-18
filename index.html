@@ -188,7 +188,7 @@ dialog::backdrop{background:#111b;backdrop-filter:blur(3px)}
    reproducing an existing editor interface. */
 #app.comic-workspace-shell{max-width:1760px;padding-bottom:18px}
 .reading-workspace{display:grid;grid-template-columns:minmax(180px,245px) minmax(0,1fr) 94px;gap:12px;align-items:stretch;min-height:300px;height:calc(100dvh - 205px);max-width:100%;position:relative}
-.reading-workspace.original-reading{grid-template-columns:minmax(0,1fr) 94px}
+.reading-workspace.no-notes{grid-template-columns:minmax(0,1fr) 94px}
 .reader-scroll{min-width:0;min-height:0;height:100%;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:0 5px 14px 3px;outline:none}
 .reader-scroll>.reader-column{position:relative;min-height:100%;max-width:850px;margin:0 auto;align-items:stretch}
 .reader-scroll>.gallery{padding:8px 8px 20px;align-content:start;min-height:100%;grid-template-columns:repeat(auto-fill,minmax(min(155px,100%),224px))}
@@ -220,8 +220,8 @@ dialog::backdrop{background:#111b;backdrop-filter:blur(3px)}
 .storage-status[data-state="unsaved"]:before{background:#d28072}
 .storage-status[data-state="saving"]:before{background:#d5b47b}
 .unavailable-image{background:#282828}
-@media(max-width:1000px){.reading-workspace{grid-template-columns:minmax(150px,200px) minmax(0,1fr) 75px;gap:8px}.reading-workspace.original-reading{grid-template-columns:minmax(0,1fr) 75px}.notes-panel{padding:8px}.notes-field{font-size:13px;padding:8px}}
-@media(max-width:680px){#app.comic-workspace-shell{padding:12px 10px}.reading-workspace{grid-template-columns:minmax(0,1fr) 55px;grid-template-rows:minmax(100px,142px) minmax(0,1fr);gap:8px}.reading-workspace.original-reading{grid-template-columns:minmax(0,1fr) 55px;grid-template-rows:minmax(0,1fr)}.notes-panel{grid-column:1/-1;gap:5px;padding:7px}.notes-field{min-height:45px}.reader-scroll{padding-right:1px}.minimap-rail{padding:3px}.minimap-page{left:2px;right:2px}.reader-scroll>.gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 7px;padding:3px}.reader-scroll>.gallery .circle.small{width:28px;height:28px}.reader-scroll>.gallery .circle.small svg{width:14px;height:14px}}
+@media(max-width:1000px){.reading-workspace{grid-template-columns:minmax(150px,200px) minmax(0,1fr) 75px;gap:8px}.reading-workspace.no-notes{grid-template-columns:minmax(0,1fr) 75px}.notes-panel{padding:8px}.notes-field{font-size:13px;padding:8px}}
+@media(max-width:680px){#app.comic-workspace-shell{padding:12px 10px}.reading-workspace{grid-template-columns:minmax(0,1fr) 55px;grid-template-rows:minmax(100px,142px) minmax(0,1fr);gap:8px}.reading-workspace.no-notes{grid-template-columns:minmax(0,1fr) 55px;grid-template-rows:minmax(0,1fr)}.notes-panel{grid-column:1/-1;gap:5px;padding:7px}.notes-field{min-height:45px}.reader-scroll{padding-right:1px}.minimap-rail{padding:3px}.minimap-page{left:2px;right:2px}.reader-scroll>.gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 7px;padding:3px}.reader-scroll>.gallery .circle.small{width:28px;height:28px}.reader-scroll>.gallery .circle.small svg{width:14px;height:14px}}
 
 .toolbar-actions{flex-wrap:wrap;justify-content:flex-end}
 @media(max-width:680px){.toolbar-actions>.storage-status{display:none}}
@@ -283,7 +283,7 @@ body.reordering.dragging-background #app,body.reordering #sidebar.comic-dragging
 .vault-viewer .editor-only{display:none!important}
 .vault-viewer .card-actions{justify-content:flex-end}
 .vault-viewer .drawer-project-actions,.vault-viewer .storage-footer{display:none!important}
-.vault-viewer .notes-field{cursor:default}
+.vault-viewer .notes-panel{display:none!important}
 .vault-viewer .comic-controls:empty{display:none}
 </style>
 </head>
@@ -614,6 +614,6 @@ THE SOFTWARE.
 
 Lucide panel-left icon: ISC license, https://lucide.dev/icons/panel-left
 -->
-<script src="./vault-app.js?v=3.5"></script>
+<script src="./vault-app.js?v=3.6"></script>
 </body>
 </html>
