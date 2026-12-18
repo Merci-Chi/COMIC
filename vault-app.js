@@ -560,8 +560,10 @@ function makeCard(node,path){
  const actions=create('div','card-actions'),grip=makeButton('grip','Drag to reorder card','circle small grab-handle');wireReorderGrip(grip,card);wireReorderGrip(card,card,{surface:true});
  const arrow=makeButton('arrow','Open card sheet','circle small open-sheet',()=>openSheet(path));
  actions.append(grip,makeButton('imagePlus','Add images to card','circle small',()=>pick({kind:'card',path:[...path]})));
- if(!canEdit()){const contents=makeButton('body','View Contents','view-contents-pill',()=>openSheet(path));contents.replaceChildren(document.createTextNode('View Contents'));actions.append(contents)}
- actions.append(arrow,makeButton('edit','Edit card','circle small',()=>showEditor(path)));
+ const hasContents=node.children.length>0;
+ if(!canEdit()&&hasContents){const contents=makeButton('body','View Contents','view-contents-pill',()=>openSheet(path));contents.replaceChildren(document.createTextNode('View Contents'));actions.append(contents)}
+ if(canEdit()||hasContents)actions.append(arrow);
+ actions.append(makeButton('edit','Edit card','circle small',()=>showEditor(path)));
  card.append(frame,pill,actions);return card
 }
 function renderGrid(path){
