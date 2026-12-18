@@ -471,12 +471,22 @@ function makeCard(node,path){
   const inner=create('span','flip-inner'),faces=[create('span','face front'),create('span','face back')];
   function fill(face,index){
    face.replaceChildren();const blob=available[index],label=labels[index]||'';if(!blob)return;
-   const img=create('img');durableImageSource(img,blob);img.alt=label;img.draggable=canEdit();
-   img.addEventListener('dragstart',event=>{
-    if(flipping||index!==current){event.preventDefault();return}
-    draggedImage={blob,key,label,path:[...path],index};event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('application/x-character-vault-image','1')
+   const img=create('img');durableImageSource(img,blob);img.alt=label;img.draggable=false;
+   // The card is the default drag unit. Option/Alt is the deliberate gesture
+   // for moving the visible image alone into a different card.
+   if(canEdit())img.title='Drag to reorder. Option/Alt-drag to move image.';
+   const resetImageDrag=()=>{img.draggable=false;img.classList.remove('image-transfer')};
+   img.addEventListener('pointerdown',event=>{
+    const transfer=canEdit()&&event.altKey&&event.pointerType!=='touch'&&!flipping&&index===current;
+    img.draggable=!!transfer;img.classList.toggle('image-transfer',!!transfer);
    });
-   img.addEventListener('dragend',()=>{draggedImage=null;clearDragHighlight()});
+   img.addEventListener('pointerup',()=>{if(!draggedImage)resetImageDrag()});
+   img.addEventListener('pointercancel',()=>{if(!draggedImage)resetImageDrag()});
+   img.addEventListener('dragstart',event=>{
+    if(!canEdit()||!img.classList.contains('image-transfer')||reorderSession||flipping||index!==current){event.preventDefault();resetImageDrag();return}
+    clearDragHighlight();draggedImage={blob,key,label,path:[...path],index};event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('application/x-character-vault-image','1')
+   });
+   img.addEventListener('dragend',()=>{resetImageDrag();draggedImage=null;clearDragHighlight()});
    face.append(img);
    if(label){const caption=create('span','image-label');caption.textContent=label;face.append(caption)}
   }
@@ -493,7 +503,7 @@ function makeCard(node,path){
  }
  frame.append(makeButton('trash','Delete card','circle small card-delete danger',()=>askDelete(path)));
  pill.addEventListener('click',()=>{const blob=available[current];if(blob)copyImage(blob,pill);else if(textValue(node))copyText(textValue(node),pill)});
- const actions=create('div','card-actions'),grip=makeButton('grip','Drag to reorder card','circle small grab-handle');wireReorderGrip(grip,card);
+ const actions=create('div','card-actions'),grip=makeButton('grip','Drag to reorder card','circle small grab-handle');wireReorderGrip(grip,card);wireReorderGrip(card,card,{surface:true});
  actions.append(grip,makeButton('imagePlus','Add images to card','circle small',()=>pick({kind:'card',path:[...path]})),makeButton('arrow','Open card sheet','circle small open-sheet',()=>openSheet(path)),makeButton('edit','Edit card','circle small',()=>showEditor(path)));
  card.append(frame,pill,actions);return card
 }
@@ -600,20 +610,22 @@ function abortReorder(){
 }
 function wireReorderGrip(handle,card,{surface=false,tab=false}={}){
  if(!canEdit())return;
- // One pointer-based reorder path on every surface. Native HTML image dragging
- // remains available for moving reference images between character cards.
+ // Use pointer reordering for cards and tabs; only an explicit image transfer
+ // may start a native drag, so hovering a card never becomes an image drop.
  handle.draggable=false;if(surface)handle.classList.add('reorderable-surface');
- handle.addEventListener('dragstart',e=>e.preventDefault());
+ handle.addEventListener('dragstart',e=>{if(!draggedImage||!e.target.classList?.contains('image-transfer'))e.preventDefault()});
  handle.addEventListener('pointerdown',e=>{
   if(!canEdit()||e.isPrimary===false||e.button>0||editor.open||comicEditor.open||categoryDialog.open||confirm.open||accessDialog.open)return;
   if(surface){
-   // Drag the comic card/thumbnail itself with a mouse, but not its action buttons.
-   if(e.pointerType==='touch'||e.target.closest?.('.card-actions,.card-delete,.copy-pill,.drawer-project-actions,.grab-handle,input,textarea,select'))return;
+   // Drag the card itself, including its image and text preview; action
+   // buttons remain clicks. Explicit image transfers bypass card sorting.
+   if(e.pointerType==='touch'||e.target.classList?.contains('image-transfer')||e.target.closest?.('.card-actions,.card-delete,.copy-pill,.drawer-project-actions,.grab-handle,input,textarea,select'))return;
   }
   if(reorderSession?.landing)cleanReorder(reorderSession);
-  if(reorderSession)return;
+  if(reorderSession||draggedImage)return;
   const grid=card.parentNode;if(!grid||grid.children.length<2)return;
   if(!surface&&!tab){e.preventDefault();e.stopPropagation();handle.focus({preventScroll:true})}else if(surface)e.preventDefault();
+  clearDragHighlight();
   const rect=card.getBoundingClientRect();
   for(const node of grid.children){shiftAnimations.get(node)?.cancel();shiftAnimations.delete(node)}
   reorderSession={card,grid,handle,pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,x:e.clientX,y:e.clientY,offsetX:e.clientX-rect.left,offsetY:e.clientY-rect.top,width:rect.width,height:rect.height,initial:Array.from(grid.children),initialKeys:keysOfGrid(grid),lifted:false,landing:false,tab};
@@ -1286,8 +1298,9 @@ function comicDropTarget(e){
  return null
 }
 window.addEventListener('dragover',e=>{
+ if(reorderSession){e.preventDefault();if(e.dataTransfer)e.dataTransfer.dropEffect='none';clearDragHighlight();return}
  if(!hasImages(e))return;e.preventDefault();if(!canEdit())return;
- if(confirm.open||comicEditor.open||categoryDialog.open||reorderSession){e.dataTransfer.dropEffect='none';clearDragHighlight();return}
+ if(confirm.open||comicEditor.open||categoryDialog.open){e.dataTransfer.dropEffect='none';clearDragHighlight();return}
  if(editor.open){e.dataTransfer.dropEffect=draggedImage?'none':'copy';clearDragHighlight();q('editorImages').classList.add('editor-dragging');return}
  if(isDrawerTarget(e)){clearDragHighlight();drawer.classList.add('comic-dragging');e.dataTransfer.dropEffect=draggedImage?'none':'copy';return}
  if(workspaceMode!=='vault'){
@@ -1302,6 +1315,7 @@ window.addEventListener('dragover',e=>{
 });
 window.addEventListener('dragleave',e=>{if(e.relatedTarget==null&&(e.clientX<=0||e.clientY<=0||e.clientX>=innerWidth||e.clientY>=innerHeight))clearDragHighlight()});
 window.addEventListener('drop',e=>{
+ if(reorderSession){e.preventDefault();clearDragHighlight();return}
  if(!hasImages(e))return;e.preventDefault();if(!canEdit())return;const card=targetCard(e),source=draggedImage,comicTarget=comicDropTarget(e);draggedImage=null;clearDragHighlight();
  if(confirm.open||comicEditor.open||categoryDialog.open||reorderSession)return;
  const files=Array.from(e.dataTransfer.files||[]);

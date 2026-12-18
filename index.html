@@ -41,7 +41,8 @@ body.dragging-background #app{outline:2px dashed #777;outline-offset:-6px}
 .face{position:absolute;inset:0;overflow:hidden;border-radius:9px;display:grid;place-items:center;background:#252525;backface-visibility:hidden;-webkit-backface-visibility:hidden}
 .has-preview .face{border-radius:9px 9px 0 0}
 .face.back{transform:rotateY(180deg)}
-.face img{display:block;width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-drag:element}
+.face img{display:block;width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none}
+.face img.image-transfer{-webkit-user-drag:element}
 .image-label{position:absolute;left:7px;right:7px;bottom:7px;min-width:0;padding:6px 10px;border:1px solid #111;border-radius:7px;background:#272727e8;color:#e4e4e4;font-size:12px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;pointer-events:none}
 
 .card-delete{position:absolute;z-index:4;top:8px;right:8px;background:#292929ec}
@@ -179,7 +180,7 @@ dialog::backdrop{background:#111b;backdrop-filter:blur(3px)}
 .drag-ghost>.drawer-project{transition:transform .16s,filter .16s}
 .drag-ghost.lifted>.drawer-project{transform:scale(1.025) rotate(1.2deg);filter:drop-shadow(0 10px 12px #0009)}
 .drag-ghost.landing>.drawer-project{transform:none;filter:none;transition-duration:.22s}
-.reorderable-surface{-webkit-user-select:none;user-select:none}.reorderable-tab{touch-action:none;-webkit-user-select:none;user-select:none}.reorderable-tab:active{cursor:grabbing}.drag-ghost>.panel-pill{display:block;background:#454545;border:1.5px solid #111;box-shadow:0 3px 0 #111}.drag-ghost>.drawer-project{background:#363636;border-radius:10px}
+.reorderable-surface{-webkit-user-select:none;user-select:none}.reorderable-surface .flip-area,.reorderable-surface .block-content,.reorderable-surface .block-preview,.reorderable-surface .comic-card-image{cursor:grab}.reorderable-surface img.image-transfer{cursor:move}.reorderable-tab{touch-action:none;-webkit-user-select:none;user-select:none}.reorderable-tab:active{cursor:grabbing}.drag-ghost>.panel-pill{display:block;background:#454545;border:1.5px solid #111;box-shadow:0 3px 0 #111}.drag-ghost>.drawer-project{background:#363636;border-radius:10px}
 @media(max-width:760px){.panel-pills{border-radius:22px}.panel-pill{padding:11px 15px;font-size:14px}.panel-switcher{margin-bottom:24px}}
 @media(max-width:420px){.panel-pills{gap:3px;padding:5px}.panel-pill,.import-pills .panel-pill{padding:10px 12px;font-size:13px}.drawer-project{gap:5px}.drawer-project-actions{gap:3px}}
 
@@ -247,6 +248,8 @@ dialog::backdrop{background:#111b;backdrop-filter:blur(3px)}
 @media(max-width:680px){#app.comic-workspace-shell{padding-top:10px}.comic-toolbar .panel-pill{padding:7px 10px;font-size:12px}.comic-toolbar .toolbar-left>.circle{width:34px;height:34px}.comic-toolbar .comic-controls .circle.small{width:28px;height:28px}}
 /* A line in the space between cards, rather than highlighting a target card. */
 .reorder-placeholder::after{display:none}
+body.reordering .vault-card.drop-target .card-frame{outline:none;box-shadow:var(--shadow)}
+body.reordering.dragging-background #app,body.reordering #sidebar.comic-dragging{outline:none}
 .insertion-marker{position:fixed;z-index:110;pointer-events:none;border-radius:3px;background:#d2d2d2;box-shadow:0 0 0 1px #222,0 0 6px #0009}
 
 
@@ -611,6 +614,6 @@ THE SOFTWARE.
 
 Lucide panel-left icon: ISC license, https://lucide.dev/icons/panel-left
 -->
-<script src="./vault-app.js?v=3.4"></script>
+<script src="./vault-app.js?v=3.5"></script>
 </body>
 </html>
