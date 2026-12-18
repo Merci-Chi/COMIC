@@ -272,6 +272,9 @@ dialog::backdrop{background:#111b;backdrop-filter:blur(3px)}
 .access-form input{width:100%;min-width:0;padding:14px;background:#343434;border:2px solid #151515;border-radius:10px;color:#eee;font:inherit}
 .access-message{color:#d7aaaa;font-size:13px;line-height:1.4;margin:0;text-align:center}
 .access-message:empty{display:none}
+.access-message.is-loading{color:#c9c9c9}
+.vault-loading{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;color:#c9c9c9;font-size:15px}
+.vault-loading[hidden],#accessDialog[open]~.vault-loading{display:none}
 .access-button[data-state="unsaved"],.access-button[data-state="conflict"]{border-color:#b76f63}
 .access-button[data-state="saving"]{border-color:#997d46}
 .vault-viewer .editor-only{display:none!important}
@@ -290,6 +293,7 @@ dialog::backdrop{background:#111b;backdrop-filter:blur(3px)}
   <div class="dialog-actions"><button type="button" id="accessCancel" class="circle" aria-label="Cancel">×</button><button type="submit" id="accessSubmit" class="circle confirm" aria-label="Unlock">✓</button></div>
  </form>
 </dialog>
+<div id="vaultLoading" class="vault-loading" role="status" aria-live="polite" hidden>Loading…</div>
 
 <button id="sidebarScrim" hidden aria-label="Close sidebar"></button>
 <aside id="sidebar" hidden aria-label="Comic library sidebar"></aside>
@@ -607,6 +611,6 @@ THE SOFTWARE.
 
 Lucide panel-left icon: ISC license, https://lucide.dev/icons/panel-left
 -->
-<script src="./vault-app.js?v=3.3"></script>
+<script src="./vault-app.js?v=3.4"></script>
 </body>
 </html>

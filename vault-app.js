@@ -179,6 +179,13 @@ async function cloudApi(action,{method='GET',body,path,binary=false,token=cloudT
  return binary?response.blob():response.json()
 }
 function applyAccess(){document.body.classList.toggle('vault-locked',!cloudLoaded);document.body.classList.toggle('vault-viewer',cloudRole!=='editor');q('lockedHome').hidden=cloudLoaded}
+function setAccessLoading(loading){
+ q('vaultLoading').hidden=!loading;
+ q('lockedButton').disabled=loading;
+ accessMessage.classList.toggle('is-loading',loading);
+ if(loading&&accessDialog.open)accessMessage.textContent='Loading…';
+ else if(!loading&&accessMessage.textContent==='Loading…')accessMessage.textContent='';
+}
 function openAccessDialog(message=''){accessMessage.textContent=message;q('accessPassword').value='';if(!accessDialog.open)accessDialog.showModal();q('accessPassword').focus()}
 function accessButton(){
  const button=makeButton('unlock','Lock','circle access-button');
@@ -344,7 +351,7 @@ async function revokeSession(token){
 }
 function hideVault(){
  if(reorderSession)abortReorder();
- accessGeneration++;clearCloudMemory();cloudToken=null;cloudRole=null;accessBusy=false;
+ accessGeneration++;clearCloudMemory();cloudToken=null;cloudRole=null;accessBusy=false;setAccessLoading(false);
  for(const dialog of [editor,confirm,q('comicEditorDialog'),q('categoryDialog'),accessDialog])if(dialog?.open)dialog.close();
  editTarget=null;editDraft=[];deletion=null;pickerTarget=null;draggedImage=null;visible.clear();
  q('editorImages').replaceChildren();q('blockTitle').value='';q('blockText').value='';q('comicTitleInput').value='';q('comicTextInput').value='';q('accessPassword').value='';
@@ -365,17 +372,17 @@ async function unlockVault(password){
 }
 async function restoreStoredAccess(){
  const token=readAccessToken();if(!token||cloudLoaded||accessBusy)return;
- const generation=++accessGeneration;accessBusy=true;cloudToken=token;
+ const generation=++accessGeneration;accessBusy=true;cloudToken=token;setAccessLoading(true);
  try{
   const auth=await cloudApi('session',{token});if(generation!==accessGeneration)return;
   if(!['editor','viewer'].includes(auth.role))throw Error('Invalid access response');
   cloudRole=auth.role;await loadCloud({allowMigration:false});if(generation===accessGeneration&&accessDialog.open)accessDialog.close()
  }catch(error){if(generation===accessGeneration){if(error.status===401||error.status===403)forgetAccess(token);hideVault()}}
- finally{if(generation===accessGeneration)accessBusy=false}
+ finally{if(generation===accessGeneration){accessBusy=false;setAccessLoading(false)}}
 }
 async function reloadCloud(){
- if(!cloudToken)return;await pending;clearCloudMemory();applyAccess();
- try{await loadCloud({allowMigration:false})}catch(error){openAccessDialog(passwordMessage(error))}
+ if(!cloudToken)return;await pending;clearCloudMemory();applyAccess();setAccessLoading(true);
+ try{await loadCloud({allowMigration:false})}catch(error){openAccessDialog(passwordMessage(error))}finally{setAccessLoading(false)}
 }
 async function lockVault(){
  if(accessBusy)return;accessBusy=true;
@@ -386,8 +393,8 @@ async function lockVault(){
  }finally{accessBusy=false}
 }
 accessForm.addEventListener('submit',async e=>{
- e.preventDefault();if(accessBusy)return;accessBusy=true;const password=q('accessPassword').value;q('accessPassword').value='';q('accessSubmit').disabled=true;accessMessage.textContent='';
- try{await unlockVault(password)}catch(error){accessMessage.textContent=passwordMessage(error);q('accessPassword').focus()}finally{accessBusy=false;q('accessSubmit').disabled=false}
+ e.preventDefault();if(accessBusy)return;accessBusy=true;const password=q('accessPassword').value;q('accessPassword').value='';q('accessSubmit').disabled=true;setAccessLoading(true);
+ try{await unlockVault(password)}catch(error){accessMessage.textContent=passwordMessage(error);q('accessPassword').focus()}finally{accessBusy=false;q('accessSubmit').disabled=false;setAccessLoading(false)}
 });
 q('accessCancel').addEventListener('click',()=>{if(!accessBusy)accessDialog.close()});
 q('lockedButton').addEventListener('click',()=>{if(!accessBusy)openAccessDialog()});
