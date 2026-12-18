@@ -38,6 +38,7 @@ function makeButton(name,label,cls='circle',action){const el=create('button',cls
 let characters=[],activePath=[],database=null,urls=[],urlByBlob=new WeakMap(),editTarget=null,editDraft=[],draftVersion=0,draftLoading=0,deletion=null,pickerTarget=null,feedbackTimer=0,draggedImage=null,dropHighlight=null;
 let pending=Promise.resolve(),ready,reorderSession=null;
 const shiftAnimations=new WeakMap();
+const titleContrastJobs=[];let titleContrastFrame=0;
 const HISTORY_LIMIT=50,undoStack=[],redoStack=[];
 let historyControls=null,selectedCard=null,cardClipboard=null;
 const clipboardCards=new Set();
@@ -501,7 +502,7 @@ function render(){
  if(readerCleanup)readerCleanup();readerCleanup=null;if(reorderSession)abortReorder();clearInsertionMarker();clearDragHighlight();
  while(activePath.length&&!getNode(activePath))activePath.pop();
  if(!editor.open&&!imageViewer.open)releaseUrls();
- clipboardCards.clear();historyControls=null;app.replaceChildren();app.classList.toggle('comic-workspace-shell',workspaceMode==='comic');
+ clipboardCards.clear();historyControls=null;titleContrastJobs.length=0;app.replaceChildren();app.classList.toggle('comic-workspace-shell',workspaceMode==='comic');
  if(workspaceMode==='vault')renderGrid(activePath);else if(workspaceMode==='comics')renderComicLibrary();else renderComic();
  renderSidebar();scheduleViewSave()
 }
@@ -522,19 +523,55 @@ q('closeImageViewer').innerHTML=icon('x');
 q('closeImageViewer').addEventListener('click',()=>imageViewer.close());
 imageViewer.addEventListener('close',()=>{if(!imageViewer.open)clearImageViewer()});
 imageViewer.addEventListener('click',e=>{if(e.target===imageViewer||e.target===q('imageViewerStage'))imageViewer.close()});
-function blockText(card,preview=false,editAction=null){
- const value=textValue(card),content=makeButton('body',value?'Copy '+(card.title||'card'):'Edit card',preview?'block-preview':'block-content',()=>{if(cardClipboard?.cut)return;return value?copyText(value):editAction?.()});
- content.replaceChildren();const title=create('span','block-title'),body=create('span','block-body');title.textContent=card.title||'';body.textContent=card.text||'';
- if(title.textContent)content.append(title);if(body.textContent)content.append(body);return content
+// Titles use the actual pixels behind them, including object-fit's dark margins.
+function titleTone(data){
+ let sum=0,min=1,max=0,count=0;
+ const linear=v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4};
+ for(let i=0;i<data.length;i+=4){const lum=.2126*linear(data[i])+.7152*linear(data[i+1])+.0722*linear(data[i+2]);sum+=lum;min=Math.min(min,lum);max=Math.max(max,lum);count++}
+ return {light:count>0&&sum/count>.179,mixed:max-min>.28}
+}
+function updateTitleContrast(overlay,img){
+ if(!overlay.isConnected||!img.naturalWidth||!img.naturalHeight)return;
+ try{
+  const t=overlay.getBoundingClientRect(),r=img.getBoundingClientRect();
+  if(!t.width||!t.height||!r.width||!r.height)return;
+  const scale=Math.min(r.width/img.naturalWidth,r.height/img.naturalHeight),w=img.naturalWidth*scale,h=img.naturalHeight*scale;
+  const canvas=create('canvas');canvas.width=80;canvas.height=24;const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#252525';ctx.fillRect(0,0,80,24);
+  const sx=80/t.width,sy=24/t.height;
+  ctx.drawImage(img,(r.left+(r.width-w)/2-t.left)*sx,(r.top+(r.height-h)/2-t.top)*sy,w*sx,h*sy);
+  const tone=titleTone(ctx.getImageData(0,0,80,24).data);
+  overlay.classList.toggle('title-on-light',tone.light);overlay.classList.toggle('title-mixed',tone.mixed);
+ }catch{/* The default dark backing keeps the title legible if sampling fails. */}
+}
+function refreshTitleContrast(){
+ if(titleContrastFrame)return;
+ titleContrastFrame=requestAnimationFrame(()=>{titleContrastFrame=0;for(const [overlay,img] of titleContrastJobs)updateTitleContrast(overlay,img)})
+}
+window.addEventListener('resize',refreshTitleContrast);
+function addCardTitle(frame,title,label='',image=null){
+ const name=title?.trim()||label?.trim();if(!name)return;
+ const overlay=create('span','block-title card-title-overlay');
+ const primary=create('span','card-title-name');primary.textContent=name;overlay.append(primary);
+ if(label?.trim()&&label.trim()!==name){const secondary=create('span','card-title-label');secondary.textContent=label;overlay.append(secondary)}
+ overlay.title=name+(label?.trim()&&label.trim()!==name?' — '+label:'');frame.append(overlay);frame.classList.add('has-card-title');
+ if(image){overlay.classList.add('image-card-title','title-mixed');titleContrastJobs.push([overlay,image]);image.addEventListener('load',()=>updateTitleContrast(overlay,image));refreshTitleContrast()}
+}
+function blockText(card,preview=false,editAction=null,actionOverride=null){
+ const value=textValue(card),content=makeButton('body',actionOverride?'Open contents':value?'Copy '+(card.title||'card'):'Edit card',preview?'block-preview':'block-content',()=>{if(actionOverride)return actionOverride();if(cardClipboard?.cut)return;return value?copyText(value):editAction?.()});
+ content.replaceChildren();const body=create('span','block-body');body.textContent=card.text||'';
+ if(body.textContent)content.append(body);return content
 }
 function makeCard(node,path){
  const card=create('article','vault-card character-card');setDropTarget(card,path);wireClipboardCard(card,{kind:'character',path:[...path]});
  const frame=create('div','card-frame'),key=pathKey(path),blob=node.images[0],label=node.imageLabels[0]||'';
  const pill=makeButton('copy',blob?'Copy visible image':'Copy block','copy-pill');
  pill.disabled=!blob&&!textValue(node);
- if(!blob)frame.append(blockText(node,false,()=>showEditor(path)));
+ let titleImage=null;
+ const mainCover=canEdit()&&path.length===1;
+ if(!blob)frame.append(blockText(node,false,()=>showEditor(path),mainCover?()=>openSheet(path):null));
  else{
-  if(hasText(node))frame.classList.add('has-preview');
+  if(node.text?.trim())frame.classList.add('has-preview');
   const preview=makeButton('image',canEdit()?'Open contents and copy image':'View full image','image-open-area',()=>{
    if(canEdit()){
     // Start the clipboard operation directly in the click gesture (important
@@ -542,7 +579,7 @@ function makeCard(node,path){
     void copyImage(blob);openSheet(path)
    }else openImageViewer(blob,label||node.title)
   });preview.replaceChildren();
-  const img=create('img');durableImageSource(img,blob);img.alt=label;img.draggable=false;
+  const img=create('img');titleImage=img;durableImageSource(img,blob);img.alt=label||node.title;img.draggable=false;
   // Full card drag still reorders. Option/Alt drag transfers the one image.
   if(canEdit())img.title='Drag to reorder. Option/Alt-drag to move image.';
   const resetImageDrag=()=>{img.draggable=false;img.classList.remove('image-transfer')};
@@ -558,10 +595,10 @@ function makeCard(node,path){
   });
   img.addEventListener('dragend',()=>{if(draggedImage)card._dragClickUntil=Date.now()+350;resetImageDrag();draggedImage=null;clearDragHighlight()});
   preview.append(img);
-  if(label){const caption=create('span','image-label');caption.textContent=label;preview.append(caption)}
   frame.append(preview);
-  if(hasText(node))frame.append(blockText(node,true))
+  if(node.text?.trim())frame.append(blockText(node,true,null,mainCover?()=>openSheet(path):null))
  }
+ addCardTitle(frame,node.title,label,titleImage);
  frame.append(makeButton('trash','Delete card','circle small card-delete danger',()=>askDelete(path)));
  pill.addEventListener('click',()=>{if(blob)copyImage(blob,pill);else if(textValue(node))copyText(textValue(node),pill)});
  const actions=create('div','card-actions'),grip=makeButton('grip','Drag to reorder card','circle small grab-handle');wireReorderGrip(grip,card);wireReorderGrip(card,card,{surface:true});
@@ -571,14 +608,15 @@ function makeCard(node,path){
  if(!canEdit()&&hasContents){const contents=makeButton('body','View Contents','view-contents-pill',()=>openSheet(path));contents.replaceChildren(document.createTextNode('View Contents'));actions.append(contents)}
  if(canEdit()||hasContents)actions.append(arrow);
  actions.append(makeButton('edit','Edit card','circle small',()=>showEditor(path)));
- card.append(frame,pill,actions);return card
+ card.append(frame,transferRow(pill,()=>characterDownloadFile(node)),actions);return card
 }
 function renderGrid(path){
  app.setAttribute('aria-label',path.length?'Card sheet':'Character gallery');
  const items=getCards(path),parent=[...path],plus=makeButton('plus','Add card','circle',()=>showEditor(null,parent));
  const back=path.length?makeButton('back','Back one level','circle',closeSheet):null;
  const copyAll=makeButton('copyAll','Copy all images','circle copy-all-images',()=>copyAllImages(items.map(c=>c.images[0]).filter(Boolean),copyAll));copyAll.title='Copy all images on this page';copyAll.disabled=!items.some(c=>c.images.length);
- app.append(toolbar(back,...(items.length?[plus]:[]),copyAll));
+ const downloadAll=downloadAllButton(()=>items.map(characterDownloadFile),path.length?(getNode(path)?.title||getNode(path)?.imageLabels[0]||'Card contents'):'Characters',items.length);
+ app.append(toolbar(back,...(items.length?[plus]:[]),copyAll,downloadAll));
  if(!items.length){const empty=create('div','empty');empty.append(makeButton('plus','Add card','circle large',()=>showEditor(null,parent)));app.append(empty);return}
  const grid=create('div','gallery');grid._orderScope={path:parent};
  for(const node of items)grid.append(makeCard(node,[...parent,node.id]));
@@ -686,7 +724,7 @@ function wireReorderGrip(handle,card,{surface=false,tab=false}={}){
   if(surface){
    // Drag the card itself, including its image and text preview; action
    // buttons remain clicks. Explicit image transfers bypass card sorting.
-   if(e.pointerType==='touch'||e.target.classList?.contains('image-transfer')||e.target.closest?.('.card-actions,.card-delete,.copy-pill,.drawer-project-actions,.grab-handle,input,textarea,select'))return;
+   if(e.pointerType==='touch'||e.target.classList?.contains('image-transfer')||e.target.closest?.('.card-actions,.card-delete,.card-transfer-row,.copy-pill,.drawer-project-actions,.grab-handle,input,textarea,select'))return;
   }
   if(reorderSession?.landing)cleanReorder(reorderSession);
   if(reorderSession||draggedImage)return;
@@ -898,6 +936,59 @@ async function copyAllImages(blobs,button){
   }else feedback(false)
  }finally{button.disabled=false}
 }
+// Store files in a standards-compliant ZIP without modifying the original bytes.
+const zipCrcTable=Uint32Array.from({length:256},(_,n)=>{for(let i=0;i<8;i++)n=(n&1)?0xedb88320^(n>>>1):n>>>1;return n>>>0});
+function zipCrc(bytes){let crc=0xffffffff;for(const byte of bytes)crc=zipCrcTable[(crc^byte)&255]^(crc>>>8);return (crc^0xffffffff)>>>0}
+function safeDownloadName(value,fallback='Card',maxLength=120){return (String(value||'').replace(/[\\/:*?"<>|\x00-\x1f]/g,'-').trim().replace(/^[. ]+|[. ]+$/g,'').slice(0,maxLength)||fallback)}
+function blobExtension(blob){
+ const mime=blob.type.toLowerCase().split(';')[0],types={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif','image/avif':'avif','image/bmp':'bmp','image/tiff':'tiff','image/svg+xml':'svg','image/heic':'heic','image/heif':'heif','image/x-icon':'ico','image/vnd.microsoft.icon':'ico','application/pdf':'pdf','text/plain':'txt'};
+ return types[mime]||(/\.([a-z0-9]{1,8})$/i.exec(blob.name||'')?.[1])||(/^image\/([a-z0-9]+)$/.exec(mime)?.[1])||'bin'
+}
+function fileEntry(title,blob){const ext=blobExtension(blob),stem=safeDownloadName(title).replace(new RegExp('\\.'+ext+'$','i'),'');return {name:(stem||'Card')+'.'+ext,blob}}
+function textFile(title,text){return fileEntry(title||'Card',new Blob([[title,text].filter(Boolean).join('\n\n')],{type:'text/plain;charset=utf-8'}))}
+function characterDownloadFile(node){const title=node.title||node.imageLabels[0]||'Image';return node.images[0]?fileEntry(title,node.images[0]):textFile(node.title,node.text)}
+function pageDownloadFile(page){
+ const blob=page.pdf||page.image||page.preview;
+ return blob?fileEntry(page.title||'Page',blob):textFile(page.title||'Page',page.text)
+}
+async function chapterDownloadFile(project){
+ const panels=panelOrderFor(project);
+ return panels.some(key=>project.panels[key].length)?fileEntry(project.title,await buildComicPdf(project,panels)):textFile(project.title,'')
+}
+async function buildDownloadZip(files){
+ if(!files.length||files.length>65535)throw Error('Invalid ZIP file count');
+ const encoder=new TextEncoder(),entries=[],central=[],parts=[];let offset=0,centralSize=0;
+ for(let i=0;i<files.length;i++){
+  const {name,blob}=await files[i];if(!blob||brokenBlobs.has(blob))throw Error('Download unavailable');
+  const filename=encoder.encode(String(i+1).padStart(String(files.length).length,'0')+' - '+safeDownloadName(name,'Card',160));
+  if(blob.size>0xffffffff||offset+blob.size+filename.length+30>0xffffffff)throw Error('ZIP too large');
+  const bytes=new Uint8Array(await readBytes(blob)),crc=zipCrc(bytes);
+  const local=new Uint8Array(30),l=new DataView(local.buffer);l.setUint32(0,0x04034b50,true);l.setUint16(4,20,true);l.setUint16(6,0x800,true);l.setUint16(12,33,true);l.setUint32(14,crc,true);l.setUint32(18,bytes.length,true);l.setUint32(22,bytes.length,true);l.setUint16(26,filename.length,true);
+  const record=new Uint8Array(46),r=new DataView(record.buffer);r.setUint32(0,0x02014b50,true);r.setUint16(4,20,true);r.setUint16(6,20,true);r.setUint16(8,0x800,true);r.setUint16(14,33,true);r.setUint32(16,crc,true);r.setUint32(20,bytes.length,true);r.setUint32(24,bytes.length,true);r.setUint16(28,filename.length,true);r.setUint32(42,offset,true);
+  parts.push(local,filename,blob);central.push(record,filename);entries.push(filename);offset+=30+filename.length+blob.size;centralSize+=46+filename.length;
+ }
+ if(offset+centralSize+22>0xffffffff)throw Error('ZIP too large');
+ const end=new Uint8Array(22),v=new DataView(end.buffer);v.setUint32(0,0x06054b50,true);v.setUint16(8,entries.length,true);v.setUint16(10,entries.length,true);v.setUint32(12,centralSize,true);v.setUint32(16,offset,true);
+ return new Blob([...parts,...central,end],{type:'application/zip'})
+}
+function saveDownload({name,blob}){
+ if(!cloudLoaded||!blob||brokenBlobs.has(blob))throw Error('Download unavailable');
+ const url=URL.createObjectURL(blob),a=create('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)
+}
+async function runDownload(button,makeFile,busy=false){
+ if(!cloudLoaded||button.disabled)return;button.disabled=true;const generation=accessGeneration;
+ if(busy)setBusy('Preparing downloads…');
+ try{const result=makeFile(),file=result?.then?await result:result;if(generation===accessGeneration&&cloudLoaded){saveDownload(file);feedback(true)}}catch(error){console.warn(error);if(generation===accessGeneration)feedback(false)}
+ finally{button.disabled=false;if(busy)clearBusy()}
+}
+function singleDownloadButton(makeFile,busy=false){
+ const button=makeButton('download','Download card','circle small card-download',()=>runDownload(button,makeFile,busy));button.title='Download card';return button
+}
+function transferRow(pill,makeFile,busy=false){const row=create('div','card-transfer-row');row.append(pill,singleDownloadButton(makeFile,busy));return row}
+function downloadAllButton(makeFiles,name,count){
+ const button=makeButton('download','Download all','circle download-all',()=>runDownload(button,async()=>({name:safeDownloadName(name,'Cards')+'.zip',blob:await buildDownloadZip(await makeFiles())}),true));
+ button.title='Download all cards on this page';button.disabled=!count;return button
+}
 // Move, rather than clone, an existing image. A source with its own notes or
 // children stays intact. Empty image-only cards are removed after a move.
 async function commitVault(next){await persistVaultTree(next)}
@@ -1029,21 +1120,25 @@ function makeComicCard({record,preview,title,text='',category='',scope,onOpen,on
  const card=create('article','vault-card');card.dataset.cardKey=record.id;card._comicTarget=scope;card.dataset.comicTarget='true';wireClipboardCard(card,scope);
  const frame=create('div','card-frame'),value=text||title||'';
  const pill=makeButton('copy',preview?'Copy preview':'Copy text','copy-pill');pill.disabled=!preview&&!value;
+ let titleImage=null;
  if(preview){
-  frame.classList.add('has-preview');const image=create('div','comic-card-image'),img=create('img');durableImageSource(img,preview);img.alt=title;img.draggable=false;image.append(img);frame.append(image);if(category||scope.kind==='chapter'){image.classList.add('open-document-preview');image.addEventListener('click',onOpen)}
-  const summary=makeButton('body',scope.kind==='chapter'?'Open '+title:'Copy title or text','block-preview comic-preview'+(category?' labeled-document':''),()=>scope.kind==='chapter'?onOpen():!cardClipboard?.cut&&copyText(value));summary.replaceChildren();if(category){const label=create('span','comic-category-label');label.textContent=category;summary.append(label)}const heading=create('span','block-title');heading.textContent=title||'Page';summary.append(heading);if(text){const body=create('span','block-body');body.textContent=text;summary.append(body)}frame.append(summary)
+  frame.classList.add('has-preview');const image=create('div','comic-card-image'),img=create('img');titleImage=img;durableImageSource(img,preview);img.alt=title;img.draggable=false;image.append(img);frame.append(image);if(category||scope.kind==='chapter'||canEdit()){image.classList.add('open-document-preview');image.addEventListener('click',onOpen)}
+  if(text)frame.append(blockText({title,text},true,onEdit,canEdit()?onOpen:null))
  }else{
-  const content=scope.kind==='chapter'?makeButton('body','Open '+title,'block-content',onOpen):blockText({title,text},false,onEdit);if(scope.kind==='chapter'){content.replaceChildren();const heading=create('span','block-title');heading.textContent=title;content.append(heading)}if(category){const label=create('span','comic-category-label blank-category');label.textContent=category;content.append(label)}if(!title&&!text){const i=create('span','file-placeholder');i.innerHTML=icon('file');content.append(i)}frame.append(content)
+  const content=scope.kind==='chapter'?makeButton('body','Open '+title,'block-content',onOpen):blockText({title,text},false,onEdit,canEdit()?onOpen:null);
+  if(scope.kind==='chapter')content.replaceChildren();
+  if(!title&&!text){const i=create('span','file-placeholder');i.innerHTML=icon('file');content.append(i)}frame.append(content)
  }
+ addCardTitle(frame,title||'Page',category,titleImage);
  frame.append(makeButton('trash','Delete card','circle small card-delete danger',onDelete));
  pill.addEventListener('click',()=>preview?copyImage(preview,pill):copyText(value,pill));
  const actions=create('div','card-actions'),grip=makeButton('grip','Drag to reorder card','circle small grab-handle'),locked=(scope.kind==='page'||scope.kind==='section')&&scope.panel==='original';
  if(locked){grip.disabled=true;grip.setAttribute('aria-label','Original page order is locked')}else{wireReorderGrip(grip,card);wireReorderGrip(card,card,{surface:true})}
  actions.append(grip,makeButton('imagePlus','Add pages','circle small',onAdd),makeButton('arrow','Open','circle small open-sheet',onOpen),makeButton('edit','Edit','circle small',onEdit));
- card.append(frame,pill,actions);return card
+ card.append(frame,transferRow(pill,()=>scope.kind==='chapter'?chapterDownloadFile(record):pageDownloadFile(record),scope.kind==='chapter'),actions);return card
 }
 function renderComicLibrary(){
- app.setAttribute('aria-label','Comic library');app.append(toolbar(null,makeButton('upload','Import PDF or images','circle',()=>pickComic({kind:'library'})),makeButton('plus','New chapter','circle',requestNewSection)));
+ app.setAttribute('aria-label','Comic library');app.append(toolbar(null,makeButton('upload','Import PDF or images','circle',()=>pickComic({kind:'library'})),makeButton('plus','New chapter','circle',requestNewSection),downloadAllButton(async()=>{const files=[];for(const project of comics)files.push(await chapterDownloadFile(project));return files},'Comic library',comics.length)));
  const heading=create('div','library-heading');heading.textContent='Comic library';app.append(heading);
  if(!comics.length){const empty=create('div','comic-empty');empty.append(makeButton('upload','Import PDFs','circle large',()=>pickComic({kind:'library'})));app.append(empty);return}
  const grid=create('div','gallery');grid._orderScope={comic:'chapters'};
@@ -1109,13 +1204,14 @@ function renderPageBody(page,large=true){
  const paper=create('div','reader-page');paper.dataset.readerPage=page.id;
  if(page.preview||page.image){
   const image=create('img','reader-art');durableImageSource(image,page.preview||page.image);image.alt=page.title||'Page';image.loading='lazy';image.draggable=false;if(page.width&&page.height){image.width=Math.round(page.width);image.height=Math.round(page.height)}paper.append(image);
-  if(page.pdf&&large){const row=create('div','reader-page-tools');row.append(makeButton('file','Open original PDF page','circle small',()=>openPdfBlob(page.pdf)));paper.append(row)}
+  
  }else if(page.pdf){
   if(brokenBlobs.has(page.pdf)){const image=create('img','reader-art');showMissingImage(image);paper.append(image)}else{const embed=create('object','reader-embed');embed.type='application/pdf';embed.data=objectUrl(page.pdf);paper.append(embed)}
  }
  if(page.text||(!page.preview&&!page.image&&!page.pdf)){
   const manuscript=create('div','manuscript-paper');if(page.title){const title=create('h3');title.textContent=page.title;manuscript.append(title)}const body=create('div');body.textContent=page.text||'';manuscript.append(body);paper.append(manuscript)
  }
+ const tools=create('div','reader-page-tools');if(page.pdf&&large)tools.append(makeButton('file','Open original PDF page','circle small',()=>openPdfBlob(page.pdf)));tools.append(singleDownloadButton(()=>pageDownloadFile(page)));paper.append(tools);
  return paper
 }
 function renderComic(){
@@ -1123,7 +1219,7 @@ function renderComic(){
  const pages=p.panels[comicPanel],page=pages.find(x=>x.id===comicPageId);
  app.setAttribute('aria-label',p.title+' '+PANEL_NAMES[comicPanel]);
  const back=makeButton('back','Back','circle',()=>{if(comicPageId){comicPageId=null;render()}else goComicLibrary()});
- const bar=toolbar(back,comicPanelControls(p));bar.classList.add('comic-toolbar');
+ const bar=toolbar(back,comicPanelControls(p),downloadAllButton(()=>pages.map(pageDownloadFile),p.title+' - '+PANEL_NAMES[comicPanel],pages.length));bar.classList.add('comic-toolbar');
  const [nav,actions]=bar.children,title=projectTitle(p);nav.append(title);
  bar.insertBefore(panelPills(p),actions);app.append(bar);
  if(page||!comicEditMode||!pages.length){renderReadingWorkspace(p,pages,page?.id||null);return}

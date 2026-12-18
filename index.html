@@ -434,6 +434,35 @@ body.reordering.dragging-background #app,body.reordering #sidebar.comic-dragging
  .gallery{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 
+/* Download controls and consistent adaptive title overlays. */
+.card-transfer-row{display:flex;align-items:center;gap:7px;min-width:0;height:34px}
+.card-transfer-row .copy-pill{flex:1;min-width:0}
+.card-transfer-row .card-download{flex:none}
+.vault-viewer .vault-card{grid-template-rows:auto 34px 36px}
+.vault-viewer .card-transfer-row .card-download{flex:1;width:100%;border-radius:999px;height:34px}
+.card-title-overlay.block-title{position:absolute;top:9px;left:9px;z-index:3;width:max-content;max-width:calc(100% - 52px);display:block;padding:4px 6px;box-sizing:border-box;color:#fff;line-height:1.25;font-size:15px;font-weight:700;white-space:normal;overflow:hidden;text-align:left;pointer-events:none;border-radius:4px;text-shadow:0 1px 2px #000}
+.card-title-overlay .card-title-name,.card-title-overlay .card-title-label{display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card-title-overlay .card-title-label{font-size:.8em;font-weight:500}
+.card-title-overlay.title-on-light{color:#111;text-shadow:0 1px 2px #fff}
+.card-title-overlay.title-mixed{background:#171717d9}
+.card-title-overlay.title-mixed.title-on-light{background:#ffffffe3}
+.vault-viewer .card-title-overlay{max-width:calc(100% - 18px)}
+.has-card-title .block-content{padding-top:44px}
+.has-card-title:has(.card-title-label) .block-content{padding-top:62px}
+.card-frame .comic-card-image{min-width:0;min-height:0;border-radius:10px}
+.reader-page-tools{display:flex;justify-content:flex-end;gap:8px;padding:7px}
+.vault-viewer .comic-controls{display:none}
+@media(max-width:900px){
+ .card-transfer-row{height:40px}
+ .card-transfer-row .card-download,.vault-viewer .card-transfer-row .card-download{height:40px;width:40px}
+ .vault-viewer .card-transfer-row .card-download{width:100%}
+ .vault-viewer .vault-card{grid-template-rows:auto 40px 44px}
+ .card-title-overlay.block-title{top:6px;left:6px;max-width:calc(100% - 52px);font-size:13px}
+ .vault-viewer .card-title-overlay.block-title{max-width:calc(100% - 12px)}
+ .has-card-title .block-content{padding-top:37px}
+ .has-card-title:has(.card-title-label) .block-content{padding-top:54px}
+ .toolbar:not(.comic-toolbar){flex-wrap:wrap}
+}
 </style>
 </head>
 <body class="vault-locked vault-viewer">
@@ -764,6 +793,6 @@ THE SOFTWARE.
 
 Lucide panel-left icon: ISC license, https://lucide.dev/icons/panel-left
 -->
-<script src="./vault-app.js?v=3.11"></script>
+<script src="./vault-app.js?v=3.12"></script>
 </body>
 </html>
