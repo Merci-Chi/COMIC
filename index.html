@@ -477,7 +477,15 @@ body.reordering.dragging-background #app,body.reordering #sidebar.comic-dragging
 .character-group-name{font-size:19px;font-weight:650;overflow-wrap:anywhere}
 .character-group-count{font-size:13px;color:#aaa}
 .character-group-card.drop-target .card-frame{outline:2px dashed #aaa;outline-offset:4px}
-.character-group-card{display:block}
+.character-group-card{display:block;position:relative}
+.group-edit{position:absolute;z-index:3;top:10px;right:10px}
+.group-edit svg{width:20px;height:20px}
+#comicTitleField[hidden],#chapterMemberSelectField[hidden]{display:none}
+.chapter-member-select{display:flex;align-items:center;gap:9px;margin-bottom:10px;color:#bbb;font-size:13px}
+.chapter-member-select select{flex:1;min-width:0;background:#292929;border:1px solid #111;color:#ddd;padding:8px;border-radius:6px}
+#chapterMemberOptions{display:flex;flex-direction:column;gap:8px;max-height:280px;overflow:auto}
+.chapter-members-empty{font-size:13px;color:#aaa}
+.chapter-assignment span{min-width:0;overflow-wrap:anywhere}
 .chapter-assignments{border:1px solid #151515;border-radius:9px;margin:0;padding:9px 12px 12px;min-width:0}
 .chapter-assignments[hidden]{display:none}
 .chapter-assignments legend{font-size:13px;font-weight:600;color:#ccc;padding:0 5px}
@@ -541,8 +549,9 @@ body.vault-nesting-drag .character-toolbar:has([data-vault-back-drop]){position:
 <dialog id="comicEditorDialog" aria-label="Edit comic card">
 <form id="comicEditorForm">
 <div class="editor-fields">
-<label class="field"><span id="comicTitleIcon"></span><input id="comicTitleInput" placeholder="Title" aria-label="Title" autocomplete="off"></label>
+<label class="field" id="comicTitleField"><span id="comicTitleIcon"></span><input id="comicTitleInput" placeholder="Title" aria-label="Title" autocomplete="off"></label>
 <label class="field" id="comicTextField"><span id="comicTextIcon"></span><textarea id="comicTextInput" placeholder="Manuscript or text" aria-label="Manuscript or text"></textarea></label>
+<fieldset id="chapterMemberPanel" class="chapter-assignments" hidden><legend>Characters in chapter</legend><label id="chapterMemberSelectField" class="chapter-member-select" hidden><span>Chapter</span><select id="chapterMemberSelect" aria-label="Choose chapter"></select></label><div id="chapterMemberOptions"></div></fieldset>
 </div><div class="dialog-actions"><button type="button" id="cancelComicEditor" class="circle" aria-label="Cancel"></button><button type="submit" id="saveComicEditor" class="circle confirm" aria-label="Save"></button></div>
 </form></dialog>
 <dialog id="confirmDialog" aria-label="Confirm deletion"><div class="confirm-symbol" id="confirmSymbol"></div><p id="confirmMessage" class="confirm-message" hidden></p><div class="dialog-actions"><button id="cancelDelete" class="circle" aria-label="Cancel deletion"></button><button id="confirmDelete" class="circle danger" aria-label="Delete"></button></div></dialog>
@@ -829,6 +838,6 @@ THE SOFTWARE.
 
 Lucide panel-left icon: ISC license, https://lucide.dev/icons/panel-left
 -->
-<script src="./vault-app.js?v=3.17"></script>
+<script src="./vault-app.js?v=3.18"></script>
 </body>
 </html>

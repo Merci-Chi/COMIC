@@ -8,6 +8,7 @@ const icons={
  // Panel-left: Lucide (ISC), https://lucide.dev/icons/panel-left
  panelLeft:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/>',
  book:'<path d="M4 19.5V5a2 2 0 0 1 2-2h14v18H6a2 2 0 0 1 0-4h14"/>',
+ more:'<circle cx="5" cy="12" r="1.25"/><circle cx="12" cy="12" r="1.25"/><circle cx="19" cy="12" r="1.25"/>',
  folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
  cards:'<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/>',
  file:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h6"/>',
@@ -620,7 +621,7 @@ function render(){
  if(!cloudLoaded){app.replaceChildren();return}
  if(readerCleanup)readerCleanup();readerCleanup=null;if(reorderSession)abortReorder();clearInsertionMarker();clearDragHighlight();
  while(activePath.length&&!getNode(activePath))activePath.pop();
- if(chapterIdForGroup(characterGroup)&&!projectById(chapterIdForGroup(characterGroup)))characterGroup='all';
+ if(characterGroup==='unassigned'||(chapterIdForGroup(characterGroup)&&!projectById(chapterIdForGroup(characterGroup))))characterGroup='all';
  if(!editor.open&&!imageViewer.open)releaseUrls();
  clipboardCards.clear();historyControls=null;titleContrastJobs.length=0;app.replaceChildren();app.classList.toggle('comic-workspace-shell',workspaceMode==='comic');
  if(workspaceMode==='vault'){if(characterGroup===null&&!activePath.length)renderCharacterLibrary();else renderGrid(activePath)}else if(workspaceMode==='comics')renderComicLibrary();else renderComic();
@@ -764,17 +765,19 @@ function makeCard(node,path){
 }
 function renderCharacterLibrary(){
  app.setAttribute('aria-label','Character Library');
- app.append(toolbar(null,makeButton('plus','Add character','circle',()=>showEditor(null,[])),downloadAllButton(()=>characters.map(characterDownloadFile),'Character Library',characters.length)));
+ app.append(toolbar(null,makeButton('plus','New chapter','circle',()=>showCharacterChapterEditor(null,{isNew:true})),downloadAllButton(()=>characters.map(characterDownloadFile),'Character Library',characters.length)));
  const heading=create('div','library-heading');heading.textContent='Character Library';app.append(heading);
  const grid=create('div','gallery character-library-grid');
- const groups=[{key:'all',title:'All Characters',symbol:'cards'},...comics.map(p=>({key:CHAPTER_GROUP_PREFIX+p.id,title:p.title,symbol:'folder'})),{key:'unassigned',title:'Unassigned',symbol:'folder'}];
+ const groups=[{key:'all',title:'All Characters',symbol:'cards'},...comics.map(p=>({key:CHAPTER_GROUP_PREFIX+p.id,title:p.title,symbol:'folder'}))];
  for(const group of groups){
   const card=create('article','vault-card character-group-card'),frame=makeButton(group.symbol,'Open '+group.title,'card-frame character-group-frame',()=>openCharacterGroup(group.key));
   card.dataset.characterGroup=group.key;frame.replaceChildren();
   const mark=create('span','character-group-symbol');mark.innerHTML=icon(group.symbol);
   const title=create('span','character-group-name');title.textContent=group.title;
   const count=create('span','character-group-count'),n=getCards([],group.key).length;count.textContent=n+(n===1?' character':' characters');
-  frame.append(mark,title,count);card.append(frame);grid.append(card)
+  frame.append(mark,title,count);card.append(frame);
+  if(canEdit()){const edit=makeButton('more',group.key==='all'?'Manage chapter assignments':'Edit '+group.title,'circle small group-edit editor-only',()=>showCharacterChapterEditor(chapterIdForGroup(group.key),{all:group.key==='all'}));edit.title=group.key==='all'?'Manage chapter assignments':'Edit '+group.title;card.append(edit)}
+  grid.append(card)
  }
  app.append(grid)
 }
@@ -1470,23 +1473,85 @@ function reorderComics(grid,scope,keys){
   renderSidebar();if(!grid.isConnected)render()
  }).catch(()=>{render();feedback(false)})
 }
+// The Character Library uses the same chapter IDs and project records as the
+// Comic Library. Editing membership updates only the root cards' chapter tags.
+function showCharacterChapterEditor(projectId,{isNew=false,all=false}={}){
+ if(!canEdit())return;
+ if(all&&!comics.length){isNew=true;all=false}
+ const id=all?comics[0]?.id:projectId;
+ showComicEditor({kind:'chapter',projectId:id,isNew,fromCharacterLibrary:true,assignmentsOnly:all})
+}
+function draftChapterMembers(target,id){
+ if(!target.memberDrafts)target.memberDrafts=new Map();
+ if(!target.memberDrafts.has(id))target.memberDrafts.set(id,new Set(id?characters.filter(c=>chapterIdsOf(c).includes(id)).map(c=>c.id):[]));
+ return target.memberDrafts.get(id)
+}
+function renderChapterMemberList(target){
+ const list=q('chapterMemberOptions'),selected=draftChapterMembers(target,target.isNew?null:target.projectId);list.replaceChildren();
+ for(const card of characters){
+  const label=create('label','chapter-assignment'),check=create('input');check.type='checkbox';check.checked=selected.has(card.id);
+  check.addEventListener('change',()=>{if(check.checked)selected.add(card.id);else selected.delete(card.id)});
+  const name=create('span');name.textContent=card.title||card.imageLabels?.[0]||'Untitled card';label.append(check,name);list.append(label)
+ }
+ if(!characters.length){const empty=create('span','chapter-members-empty');empty.textContent='No characters yet';list.append(empty)}
+}
+function configureChapterMembers(target){
+ const panel=q('chapterMemberPanel'),selectField=q('chapterMemberSelectField'),select=q('chapterMemberSelect');
+ panel.hidden=!target.fromCharacterLibrary;selectField.hidden=!target.assignmentsOnly;
+ select.replaceChildren();q('chapterMemberOptions').replaceChildren();
+ if(panel.hidden)return;
+ if(target.assignmentsOnly){
+  for(const project of comics){const option=create('option');option.value=project.id;option.textContent=project.title;select.append(option)}
+  select.value=target.projectId
+ }
+ renderChapterMemberList(target)
+}
+q('chapterMemberSelect').addEventListener('change',()=>{
+ const target=comicEditTarget,id=q('chapterMemberSelect').value;
+ if(!target?.assignmentsOnly||!projectById(id))return;
+ target.projectId=id;renderChapterMemberList(target)
+});
+function setChapterMembers(roots,id,selected){
+ return roots.map(card=>{
+  const raw=Array.isArray(card.chapterIds)?card.chapterIds:[],has=raw.includes(id),wanted=selected.has(card.id);
+  if(has===wanted)return card;
+  return {...card,chapterIds:wanted?[...raw,id]:raw.filter(v=>v!==id)}
+ })
+}
+async function saveCharacterChapter(target,title){
+ let nextCharacters=characters,nextComics=comics;
+ if(target.isNew){
+  const project=newProject(title);nextComics=orderedChapters([...comics,project]);
+  nextCharacters=setChapterMembers(nextCharacters,project.id,draftChapterMembers(target,null))
+ }else if(target.assignmentsOnly){
+  for(const [id,selection] of target.memberDrafts||[])if(projectById(id))nextCharacters=setChapterMembers(nextCharacters,id,selection)
+ }else{
+  if(!projectById(target.projectId))throw Error('Chapter unavailable');
+  nextComics=comics.map(p=>p.id===target.projectId?{...p,title}:p);
+  nextCharacters=setChapterMembers(nextCharacters,target.projectId,draftChapterMembers(target,target.projectId))
+ }
+ await saveMutation(nextCharacters,nextComics);characters=nextCharacters;comics=nextComics;
+ workspaceMode='vault';characterGroup=null;activePath=[];activeComicId=null;comicPageId=null;selectedCard=null
+}
 function showComicEditor(target){
  if(!canEdit())return;
  comicEditTarget={...target};const project=projectById(target.projectId),page=project?.panels[target.panel]?.find(x=>x.id===target.pageId);
  q('comicTitleInput').value=target.kind==='chapter'?(target.isNew?nextChapterTitle():project?.title||''):target.kind==='section'?sectionTitle(project,target.panel):page?.title||'';
  q('comicTitleInput').placeholder=target.kind==='chapter'?'Chapter title':'Title';
- q('comicTitleInput').maxLength=160;q('comicTitleInput').required=target.kind==='chapter';
- q('comicTextInput').value=page?.text||'';q('comicTextField').hidden=target.kind!=='page';comicEditor.showModal();q('comicTitleInput').focus()
+ q('comicTitleInput').maxLength=160;q('comicTitleInput').required=target.kind==='chapter'&&!target.assignmentsOnly;
+ q('comicTitleField').hidden=!!target.assignmentsOnly;configureChapterMembers(comicEditTarget);
+ q('comicTextInput').value=page?.text||'';q('comicTextField').hidden=target.kind!=='page';comicEditor.showModal();(target.assignmentsOnly?q('chapterMemberSelect'):q('comicTitleInput')).focus()
 }
 q('cancelComicEditor').addEventListener('click',()=>comicEditor.close());
 q('comicEditorForm').addEventListener('submit',event=>{
  event.preventDefault();const target=comicEditTarget;if(!target||!canEdit())return;
- const rawTitle=q('comicTitleInput').value.trim();if(target.kind==='chapter'&&!rawTitle){q('comicTitleInput').focus();return}
+ const rawTitle=q('comicTitleInput').value.trim();if(target.kind==='chapter'&&!target.assignmentsOnly&&!rawTitle){q('comicTitleInput').focus();return}
  const title=rawTitle||(target.kind==='section'?PANEL_NAMES[target.panel]:'Untitled'),text=q('comicTextInput').value;
  q('saveComicEditor').disabled=true;
  queue(async()=>{
   if(target.kind==='chapter'){
-   if(target.isNew){const p=newProject(title);await commitComicCollection(orderedChapters([...comics,p]));workspaceMode='comics';activeComicId=null;comicPageId=null}
+   if(target.fromCharacterLibrary)await saveCharacterChapter(target,title);
+   else if(target.isNew){const p=newProject(title);await commitComicCollection(orderedChapters([...comics,p]));workspaceMode='comics';activeComicId=null;comicPageId=null}
    else await updateComic(target.projectId,p=>({...p,title}));
   }else if(target.kind==='section'){
    await updateComic(target.projectId,p=>({...p,sectionTitles:{...p.sectionTitles,[target.panel]:title}}))
