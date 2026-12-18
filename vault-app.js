@@ -62,13 +62,30 @@ function normalizeNode(c){
  }
  return {...c,title:String(c.title||''),text:String(c.text||''),images:images.slice(0,1),imageLabels:labels.slice(0,1),children:[...extras,...children]}
 }
+// A character is the only container. Every descendant becomes a direct
+// contents card, in its previous reading order, without dropping any data.
+function needsFlatContents(root){return (root.children||[]).some(child=>child.children?.length||child.images?.length>1)}
+function flattenCharacter(root){
+ if(!(root.children||[]).some(child=>child.children?.length))return root;
+ const directIds=new Set(root.children.map(child=>child.id)),used=new Set(),contents=[];
+ const visit=(node,direct=false)=>{
+  const base=String(node.id);let id=node.id,n=1;
+  while(used.has(id)||(!direct&&directIds.has(id)))id=base+'-flat-'+(++n);
+  used.add(id);const children=node.children||[];
+  contents.push(children.length||id!==node.id?{...node,id,children:[]}:node);
+  for(const child of children)visit(child)
+ };
+ for(const child of root.children)visit(child,true);
+ return {...root,children:contents}
+}
+function flattenVault(roots){return roots.map(flattenCharacter)}
 function orderByKeys(items,keys,keyOf){
  const remaining=new Map(items.map(item=>[keyOf(item),item])),result=[];
  for(const key of Array.isArray(keys)?keys:[]){if(remaining.has(key)){result.push(remaining.get(key));remaining.delete(key)}}
  return result.concat([...remaining.values()])
 }
 function normalize(c){
- if(c.vaultSchema===3)return normalizeNode(c);
+ if(c.vaultSchema===3)return flattenCharacter(normalizeNode(c));
  // Migrate the old gallery/portrait/block/reference model to the same recursive
  // card structure at every level. Retain the previous mixed sheet order.
  const legacyImage=c.image instanceof Blob&&!Array.isArray(c.images)?[c.image]:[];
@@ -78,14 +95,14 @@ function normalize(c){
  if(inside.length)items.push({key:'portrait:'+c.id+':',card:{id:'portrait-'+c.id,title:'',text:'',images:inside,imageLabels:labelsFor(inside,c.imageLabels),children:[],role:'portrait-copy'}});
  for(const b of c.blocks||[])items.push({key:'block:'+c.id+':'+b.id,card:normalizeNode({...b,children:[]})});
  for(const r of c.references||[])items.push({key:'reference:'+c.id+':'+r.id,card:normalizeNode({...r,children:[]})});
- return normalizeNode({vaultSchema:3,id:c.id,createdAt:c.createdAt||0,galleryOrder:c.galleryOrder,title:String(c.coverBlock?.title||''),text:String(c.coverBlock?.text||''),images:covers,imageLabels:labelsFor(covers,c.coverImageLabels),children:orderByKeys(items,c.sheetOrder,item=>item.key).map(item=>item.card)})
+ return flattenCharacter(normalizeNode({vaultSchema:3,id:c.id,createdAt:c.createdAt||0,galleryOrder:c.galleryOrder,title:String(c.coverBlock?.title||''),text:String(c.coverBlock?.text||''),images:covers,imageLabels:labelsFor(covers,c.coverImageLabels),children:orderByKeys(items,c.sheetOrder,item=>item.key).map(item=>item.card)}))
 }
 function gallerySort(a,b){
  const aa=Number.isFinite(a.galleryOrder)?a.galleryOrder:Infinity,bb=Number.isFinite(b.galleryOrder)?b.galleryOrder:Infinity;
  return aa!==bb?aa-bb:(a.createdAt||0)-(b.createdAt||0)
 }
-// Dropping more images on a populated card makes separate cards inside it,
-// never silently replaces or stacks its existing picture.
+// Dropping more images on a populated card creates separate contents cards.
+// The root-level flattening step places additional leaf images beside the leaf.
 function attachImages(card,images,labels){
  if(!images.length)return card;
  const empty=!card.images.length,offset=empty?1:0;
@@ -93,7 +110,7 @@ function attachImages(card,images,labels){
   children:[...card.children,...images.slice(offset).map((blob,i)=>newCard([blob],[labels[i+offset]||'']))]}
 }
 function rootCard(images=[],labels=[],title='',text=''){
- return {...newCard(images,labels,title,text),vaultSchema:3,createdAt:Date.now()}
+ return flattenCharacter({...newCard(images,labels,title,text),vaultSchema:3,createdAt:Date.now()})
 }
 // Image bytes are retained in memory for display and uploaded to private cloud storage.
 const BINARY_TAG='cv-binary-v1',FALLBACK_KEY='character-vault.local-fallback.v1',VIEW_KEY='character-vault.view.v1',NOTE_KEY='character-vault.notes-journal.v1';
@@ -297,7 +314,7 @@ async function saveCloudState(nextCharacters=characters,nextComics=comics){
  if(cloudConflict){setCloudStatus('conflict','Not saved');return false}
  clearTimeout(cloudRetryTimer);setCloudStatus('saving');
  try{
-  const snapshot={chapterSchema:1,characters:await encodeCloud(nextCharacters),comics:await encodeCloud(nextComics)};
+  const snapshot={chapterSchema:1,characters:await encodeCloud(flattenVault(nextCharacters)),comics:await encodeCloud(nextComics)};
   if(generation!==accessGeneration||token!==cloudToken)return false;
   const expected=cloudRevision;
   try{
@@ -359,7 +376,7 @@ async function persist(records,remove=false,storeName='characters'){
  const proposed=[...map.values()];
  await saveMutation(storeName==='characters'?proposed:characters,storeName==='comics'?proposed:comics)
 }
-async function persistVaultTree(next){await saveMutation(next,comics);characters=next}
+async function persistVaultTree(next){const flat=flattenVault(next);await saveMutation(flat,comics);characters=flat}
 async function commitComicCollection(next){await saveMutation(characters,next);comics=next}
 // Legacy browser data is read ONLY for an explicitly approved one-time move into an empty cloud account.
 function legacyJson(key,fallback){try{return JSON.parse(localStorage.getItem(key)||'null')??fallback}catch{return fallback}}
@@ -393,6 +410,8 @@ async function loadCloud({allowMigration=true}={}){
  if(token!==cloudToken||generation!==accessGeneration)throw Error('Session changed');
  characters=(restored.characters||[]).map(normalize).sort(gallerySort);comics=(restored.comics||[]).map(normalizeProject).sort(gallerySort);
  cloudRevision=row.revision;persistedPaths=collectCloudPaths(raw);cloudLoaded=true;
+ // Viewers see the same flattened contents, but only the editor may commit the migration.
+ if(canEdit()&&(restored.characters||[]).some(needsFlatContents))await saveCloudState(characters,comics);
  if(canEdit()&&allowMigration&&!characters.length&&!comics.length&&cloudRevision===0){
   const previous=await readOldBrowserVault();
   if((previous?.characters?.length||previous?.comics?.length)&&window.confirm('Move the existing vault from this browser into Supabase? The old copy will be left intact.')){
@@ -482,10 +501,11 @@ function transformNode(node,path,index,fn){
 }
 async function updateNode(path,fn){
  const root=characters.find(c=>c.id===path[0]);if(!root||!path.length)throw Error('Card unavailable');
- const next=transformNode(root,path,1,fn);await persist([next]);characters=characters.map(c=>c.id===root.id?next:c)
+ const next=flattenCharacter(transformNode(root,path,1,fn));await persist([next]);characters=characters.map(c=>c.id===root.id?next:c)
 }
 async function appendCards(parentPath,items){
- if(!parentPath.length){await persist(items);characters=[...characters,...items]}
+ if(parentPath.length>1)throw Error('Only characters can contain cards');
+ if(!parentPath.length){const flat=flattenVault(items);await persist(flat);characters=[...characters,...flat]}
  else await updateNode(parentPath,c=>({...c,children:[...c.children,...items]}))
 }
 async function removeCard(path){
@@ -495,11 +515,12 @@ async function removeCard(path){
   await persist([c],true);characters=characters.filter(old=>old.id!==c.id)
  }else await updateNode(path.slice(0,-1),c=>({...c,children:c.children.filter(child=>child.id!==path.at(-1))}))
 }
-function openSheet(path){if(!getNode(path))return;activePath=[...path];render();window.scrollTo(0,0)}
-function closeSheet(){if(!activePath.length)return;activePath=activePath.slice(0,-1);render();window.scrollTo(0,0)}
+function openSheet(path){if(path.length!==1||!getNode(path))return;activePath=[...path];render();window.scrollTo(0,0)}
+function closeSheet(){if(!activePath.length)return;activePath=[];render();window.scrollTo(0,0)}
 function render(){
  if(!cloudLoaded){app.replaceChildren();return}
  if(readerCleanup)readerCleanup();readerCleanup=null;if(reorderSession)abortReorder();clearInsertionMarker();clearDragHighlight();
+ activePath=activePath.slice(0,1);
  while(activePath.length&&!getNode(activePath))activePath.pop();
  if(!editor.open&&!imageViewer.open)releaseUrls();
  clipboardCards.clear();historyControls=null;titleContrastJobs.length=0;app.replaceChildren();app.classList.toggle('comic-workspace-shell',workspaceMode==='comic');
@@ -563,21 +584,19 @@ function blockText(card,preview=false,editAction=null,actionOverride=null){
  if(body.textContent)content.append(body);return content
 }
 function makeCard(node,path){
- const card=create('article','vault-card character-card');setDropTarget(card,path);wireClipboardCard(card,{kind:'character',path:[...path]});
+ const isParent=path.length===1;
+ const card=create('article','vault-card character-card'+(isParent?' parent-card':' contents-card'));setDropTarget(card,path);wireClipboardCard(card,{kind:'character',path:[...path]});
  const frame=create('div','card-frame'),key=pathKey(path),blob=node.images[0],label=node.imageLabels[0]||'';
  const pill=makeButton('copy',blob?'Copy visible image':'Copy block','copy-pill');
  pill.disabled=!blob&&!textValue(node);
  let titleImage=null;
- const mainCover=canEdit()&&path.length===1;
- if(!blob)frame.append(blockText(node,false,()=>showEditor(path),mainCover?()=>openSheet(path):null));
+ const mainCover=isParent&&(canEdit()||node.children.length>0);
+ if(!blob)frame.append(blockText(node,false,null,mainCover?()=>openSheet(path):null));
  else{
   if(node.text?.trim())frame.classList.add('has-preview');
-  const preview=makeButton('image',canEdit()?'Open contents and copy image':'View full image','image-open-area',()=>{
-   if(canEdit()){
-    // Start the clipboard operation directly in the click gesture (important
-    // on Safari), then immediately navigate without waiting for clipboard IO.
-    void copyImage(blob);openSheet(path)
-   }else openImageViewer(blob,label||node.title)
+  const preview=makeButton('image',canEdit()?(isParent?'Open contents':'Copy image'):'View full image','image-open-area',()=>{
+   if(canEdit()){if(isParent)openSheet(path);else void copyImage(blob,pill)}
+   else openImageViewer(blob,label||node.title)
   });preview.replaceChildren();
   const img=create('img');titleImage=img;durableImageSource(img,blob);img.alt=label||node.title;img.draggable=false;
   // Full card drag still reorders. Option/Alt drag transfers the one image.
@@ -603,10 +622,10 @@ function makeCard(node,path){
  pill.addEventListener('click',()=>{if(blob)copyImage(blob,pill);else if(textValue(node))copyText(textValue(node),pill)});
  const actions=create('div','card-actions'),grip=makeButton('grip','Drag to reorder card','circle small grab-handle');wireReorderGrip(grip,card);wireReorderGrip(card,card,{surface:true});
  const arrow=makeButton('arrow','Open card sheet','circle small open-sheet',()=>openSheet(path));
- actions.append(grip,makeButton('imagePlus','Add images to card','circle small',()=>pick({kind:'card',path:[...path]})));
- const hasContents=node.children.length>0;
+ actions.append(grip,makeButton('imagePlus',!isParent&&blob?'Add images beside this card':'Add images to card','circle small',()=>pick({kind:'card',path:[...path]})));
+ const hasContents=isParent&&node.children.length>0;
  if(!canEdit()&&hasContents){const contents=makeButton('body','View Contents','view-contents-pill',()=>openSheet(path));contents.replaceChildren(document.createTextNode('View Contents'));actions.append(contents)}
- if(canEdit()||hasContents)actions.append(arrow);
+ if(isParent&&(canEdit()||hasContents))actions.append(arrow);
  actions.append(makeButton('edit','Edit card','circle small',()=>showEditor(path)));
  card.append(frame,transferRow(pill,()=>characterDownloadFile(node)),actions);return card
 }
@@ -830,7 +849,7 @@ function addImages(files,target,sourceLabels=[]){
 input.addEventListener('change',()=>{const files=Array.from(input.files||[]),target=pickerTarget;input.value='';pickerTarget=null;addImages(files,target)});
 q('editorPhotoInput').addEventListener('change',()=>{const field=q('editorPhotoInput'),files=Array.from(field.files||[]);field.value='';addEditorImages(files,[])});
 function showEditor(path=null,parentPath=activePath){
- if(!canEdit())return;const node=path?getNode(path):null;if(path&&!node)return;
+ if(!canEdit()||parentPath.length>1||path?.length>2)return;const node=path?getNode(path):null;if(path&&!node)return;
  editTarget={path:path?[...path]:null,parentPath:[...parentPath]};draftVersion++;
  editDraft=node?node.images.slice(0,1).map((blob,i)=>({blob,label:node.imageLabels[i]||'',added:false})):[];
  q('blockTitle').value=node?.title||'';q('blockText').value=node?.text||'';q('saveEditor').disabled=false;
@@ -1612,6 +1631,7 @@ function insertAfter(items,item,afterId){
  return index<0?[...items,item]:[...items.slice(0,index+1),item,...items.slice(index+1)]
 }
 function pasteVaultCard(clip,parent,afterId){
+ if(parent.length>1)throw Error('Only characters can contain cards');
  const original=clip.cut?getNode(clip.source.path):clip.record;if(!original)throw Error('Card unavailable');
  if(clip.cut&&parent.length>=clip.source.path.length&&clip.source.path.every((id,i)=>id===parent[i]))throw Error('Cannot move a card inside itself');
  let next=characters;
@@ -1745,7 +1765,7 @@ function getViewState(){
 }
 function applyViewState(state){
  if(!state||typeof state!=='object')return;
- if(Array.isArray(state.activePath))activePath=state.activePath.filter(x=>typeof x==='string');
+ if(Array.isArray(state.activePath))activePath=state.activePath.filter(x=>typeof x==='string').slice(0,1);
  if(state.workspaceMode==='comic'&&projectById(state.activeComicId)){
   workspaceMode='comic';activeComicId=state.activeComicId;comicPanel=PANELS.includes(state.comicPanel)?state.comicPanel:'original';comicEditMode=!!state.comicEditMode;
   comicPageId=state.comicPageId||null
