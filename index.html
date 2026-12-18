@@ -470,7 +470,12 @@ body.reordering.dragging-background #app,body.reordering #sidebar.comic-dragging
  .has-card-title:has(.card-title-label) .block-content{padding-top:54px}
  .toolbar:not(.comic-toolbar){flex-wrap:wrap}
 }
-.contents-card .card-actions{grid-template-columns:repeat(3,minmax(0,1fr))}
+.contents-card .card-actions{grid-template-columns:repeat(4,minmax(0,1fr))}
+.card-transfer-row .card-view-image{flex:none}
+.card-frame.empty-card-shake{animation:empty-card-shake .3s ease-in-out}
+@keyframes empty-card-shake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-5px)}40%,80%{transform:translateX(5px)}}
+@media(prefers-reduced-motion:reduce){.card-frame.empty-card-shake{animation:empty-card-outline .3s ease-in-out}@keyframes empty-card-outline{0%,100%{outline-color:transparent}50%{outline:2px solid #aaa;outline-offset:2px}}}
+
 </style>
 </head>
 <body class="vault-locked vault-viewer">
@@ -801,6 +806,6 @@ THE SOFTWARE.
 
 Lucide panel-left icon: ISC license, https://lucide.dev/icons/panel-left
 -->
-<script src="./vault-app.js?v=3.15"></script>
+<script src="./vault-app.js?v=3.16"></script>
 </body>
 </html>
