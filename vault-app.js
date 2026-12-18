@@ -14,6 +14,7 @@ const icons={
  upload:'<path d="M12 16V3m-5 5 5-5 5 5M4 16v5h16v-5"/>',
  grip:'<circle cx="9" cy="5" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="19" r="1"/>',
  plus:'<path d="M12 5v14M5 12h14"/>',
+ chevron:'<path d="m6 9 6 6 6-6"/>',
  back:'<path d="m14.5 5-7 7 7 7"/>',
  arrow:'<path d="M4 12h15m-6-6 6 6-6 6"/>',
  trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/>',
@@ -380,7 +381,7 @@ async function readOldBrowserVault(){
 }
 function clearCloudMemory(){
  if(imageViewer.open)imageViewer.close();clearImageViewer();resetEditHistory();
- clearTimeout(cloudRetryTimer);clearTimeout(viewTimer);cloudLoaded=false;cloudDirty=false;cloudConflict=false;
+ clearTimeout(cloudRetryTimer);clearTimeout(viewTimer);mobileNotesOpen=false;cloudLoaded=false;cloudDirty=false;cloudConflict=false;
  for(const timer of noteTimers.values())clearTimeout(timer);noteTimers.clear();noteDrafts.clear();
  if(readerCleanup)readerCleanup();readerCleanup=null;releaseUrls();characters=[];comics=[];activePath=[];activeComicId=null;workspaceMode='vault';comicPageId=null;comicEditMode=false;comicPanel='original';readerPositions={};
  cloudAssets=new WeakMap();cloudPlans=new WeakMap();cloudLoads=new Map();persistedPaths=new Set();deletedPaths=new Set();legacyMissing=0;
@@ -534,7 +535,13 @@ function makeCard(node,path){
  if(!blob)frame.append(blockText(node,false,()=>showEditor(path)));
  else{
   if(hasText(node))frame.classList.add('has-preview');
-  const preview=makeButton('image','View full image','image-open-area',()=>openImageViewer(blob,label||node.title));preview.replaceChildren();
+  const preview=makeButton('image',canEdit()?'Open contents and copy image':'View full image','image-open-area',()=>{
+   if(canEdit()){
+    // Start the clipboard operation directly in the click gesture (important
+    // on Safari), then immediately navigate without waiting for clipboard IO.
+    void copyImage(blob);openSheet(path)
+   }else openImageViewer(blob,label||node.title)
+  });preview.replaceChildren();
   const img=create('img');durableImageSource(img,blob);img.alt=label;img.draggable=false;
   // Full card drag still reorders. Option/Alt drag transfers the one image.
   if(canEdit())img.title='Drag to reorder. Option/Alt-drag to move image.';
@@ -549,7 +556,7 @@ function makeCard(node,path){
    if(!canEdit()||!img.classList.contains('image-transfer')||reorderSession){event.preventDefault();resetImageDrag();return}
    clearDragHighlight();draggedImage={blob,key,label,path:[...path],index:0};event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('application/x-character-vault-image','1')
   });
-  img.addEventListener('dragend',()=>{resetImageDrag();draggedImage=null;clearDragHighlight()});
+  img.addEventListener('dragend',()=>{if(draggedImage)card._dragClickUntil=Date.now()+350;resetImageDrag();draggedImage=null;clearDragHighlight()});
   preview.append(img);
   if(label){const caption=create('span','image-label');caption.textContent=label;preview.append(caption)}
   frame.append(preview);
@@ -840,7 +847,15 @@ async function pngBlob(blob){
  if(blob.type==='image/png')return blob;
  const url=URL.createObjectURL(blob);try{const img=new Image;await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=url});const canvas=create('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;const ctx=canvas.getContext('2d');if(!ctx)throw Error('Canvas unavailable');ctx.drawImage(img,0,0);return await new Promise((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(Error('Conversion failed')),'image/png'))}finally{URL.revokeObjectURL(url)}
 }
-async function copyImage(blob,pill){if(!canEdit())return;cardClipboard=null;refreshCardSelection();try{if(!navigator.clipboard?.write||typeof ClipboardItem==='undefined')throw Error('Image clipboard unavailable');await navigator.clipboard.write([new ClipboardItem({'image/png':pngBlob(blob)})]);pillFeedback(pill,true)}catch{pillFeedback(pill,false)}}
+async function copyImage(blob,pill=null){
+ if(!canEdit())return false;cardClipboard=null;refreshCardSelection();
+ const generation=accessGeneration;
+ try{
+  if(!navigator.clipboard?.write||typeof ClipboardItem==='undefined')throw Error('Image clipboard unavailable');
+  await navigator.clipboard.write([new ClipboardItem({'image/png':pngBlob(blob)})]);
+  if(generation===accessGeneration){if(pill)pillFeedback(pill,true);else feedback(true)}return true
+ }catch{if(generation===accessGeneration){if(pill)pillFeedback(pill,false);else feedback(false)}return false}
+}
 function supportsSeparateClipboardImages(){
  const ua=navigator.userAgent||'';
  return /Mac/.test(navigator.platform||'')&&/Safari/.test(ua)&&!/Chrome|Chromium|CriOS|Edg|OPR|FxiOS/.test(ua)
@@ -1595,7 +1610,7 @@ for(const [id,name] of Object.entries({titleIcon:'title',bodyIcon:'body',cancelE
 // One shared editor-only notebook per comic. Drafts stay in memory until the
 // cloud write completes, regardless of which panel is currently open.
 const noteDrafts=new Map(),noteTimers=new Map();
-let readerCleanup=null,minimapRefresh=null,readerPositions={},viewTimer=0;
+let readerCleanup=null,minimapRefresh=null,readerPositions={},viewTimer=0,mobileNotesOpen=false;
 const noteKey=(id,panel)=>JSON.stringify([id,panel]);
 const sharedNoteKey=id=>JSON.stringify([id,'shared']);
 function noteUpdate(projectId,value){
@@ -1616,7 +1631,12 @@ async function flushAllNotes(){await Promise.all([...noteDrafts.keys()].map(save
 function makeNotesPanel(p){
  if(!canEdit())return null;
  const aside=create('aside','notes-panel editor-only');aside.setAttribute('aria-label','Comic notes');
- const heading=create('div','notes-heading');heading.append(document.createTextNode('Notes'));
+ const heading=create('div','notes-heading'),headingLabel=create('span','notes-desktop-label');headingLabel.textContent='Notes';heading.append(headingLabel);
+ const toggle=makeButton('chevron','Toggle notes','mobile-notes-toggle',()=>{
+  mobileNotesOpen=!mobileNotesOpen;aside.classList.toggle('mobile-notes-open',mobileNotesOpen);toggle.setAttribute('aria-expanded',String(mobileNotesOpen));minimapRefresh?.()
+ });
+ const toggleText=create('span');toggleText.textContent='Notes';toggle.append(toggleText);toggle.setAttribute('aria-expanded',String(mobileNotesOpen));
+ aside.classList.toggle('mobile-notes-open',mobileNotesOpen);heading.append(toggle);
  const copy=makeButton('copy','Copy notes','circle small',()=>copyText(field.value));heading.append(copy);
  const field=create('textarea','notes-field');field.placeholder='Notes…';field.setAttribute('aria-label','Comic notes');
  field.value=noteDrafts.get(sharedNoteKey(p.id))?.value??p.notes?.shared??'';
@@ -1660,7 +1680,9 @@ function mountMinimap(workspace,scroll,content,pages,p,panel,focusId,edit=false)
  let raf=0,initial=true,pointer=null,observer=null,disposed=false;
  function fit(){
   if(disposed||!workspace.isConnected)return;
-  const rect=workspace.getBoundingClientRect(),available=Math.max(300,window.innerHeight-rect.top-18);
+  const rect=workspace.getBoundingClientRect(),mobile=window.matchMedia?.('(max-width: 900px)').matches;
+  const viewport=mobile?window.visualViewport?.height||window.innerHeight:window.innerHeight;
+  const available=Math.max(mobile?260:300,viewport-rect.top-18);
   workspace.style.height=available+'px';
   refresh()
  }
@@ -1696,10 +1718,10 @@ function mountMinimap(workspace,scroll,content,pages,p,panel,focusId,edit=false)
  for(const event of ['pointerup','pointercancel','lostpointercapture'])track.addEventListener(event,e=>{if(pointer===e.pointerId)pointer=null});
  track.addEventListener('keydown',e=>{const delta=e.key==='ArrowDown'?80:e.key==='ArrowUp'?-80:e.key==='PageDown'?scroll.clientHeight:e.key==='PageUp'?-scroll.clientHeight:0;if(delta){e.preventDefault();scroll.scrollTop+=delta}else if(e.key==='Home'||e.key==='End'){e.preventDefault();scroll.scrollTop=e.key==='Home'?0:scroll.scrollHeight}});
  scroll.addEventListener('scroll',onScroll,{passive:true});
- window.addEventListener('resize',fit);
+ window.addEventListener('resize',fit);window.visualViewport?.addEventListener('resize',fit);
  if(typeof ResizeObserver!=='undefined'){observer=new ResizeObserver(schedule);observer.observe(scroll);observer.observe(content)}
  content.addEventListener('load',schedule,true);
- minimapRefresh=schedule;readerCleanup=()=>{disposed=true;if(minimapRefresh===schedule)minimapRefresh=null;observer?.disconnect();if(raf)cancelAnimationFrame(raf);window.removeEventListener('resize',fit);scroll.removeEventListener('scroll',onScroll);content.removeEventListener('load',schedule,true)};
+ minimapRefresh=schedule;readerCleanup=()=>{disposed=true;if(minimapRefresh===schedule)minimapRefresh=null;observer?.disconnect();if(raf)cancelAnimationFrame(raf);window.removeEventListener('resize',fit);window.visualViewport?.removeEventListener('resize',fit);scroll.removeEventListener('scroll',onScroll);content.removeEventListener('load',schedule,true)};
  requestAnimationFrame(fit)
 }
 function renderReadingWorkspace(p,pages,focusId=null){

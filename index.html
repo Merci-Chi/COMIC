@@ -313,6 +313,127 @@ body.reordering.dragging-background #app,body.reordering #sidebar.comic-dragging
 .vault-viewer .drawer-project-actions,.vault-viewer .storage-footer{display:none!important}
 .vault-viewer .notes-panel{display:none!important}
 .vault-viewer .comic-controls:empty{display:none}
+
+ /* Touch layouts: keep the desktop appearance while resizing all of the
+    controls, galleries, modal forms and reader panes for narrow screens. */
+.mobile-notes-toggle{display:none}
+@media(max-width:900px){
+ #app{padding:max(14px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));width:100%;min-width:0}
+ #app.comic-workspace-shell{padding:max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
+ .locked-home{padding:max(14px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 12px max(12px,env(safe-area-inset-left))}
+ .toolbar{align-items:center;gap:6px;min-height:44px;margin-bottom:16px}
+ .toolbar-left,.toolbar-actions{min-width:0;gap:6px}
+ .toolbar-left{flex-shrink:0}
+ .toolbar-actions{flex-shrink:1;justify-content:flex-end;flex-wrap:wrap}
+ .toolbar .circle{flex:none;width:42px;height:42px}
+ .toolbar .circle svg{width:21px;height:21px}
+ .toolbar-left .history-button,.comic-toolbar .toolbar-left>.history-button{width:38px;height:38px}
+ .toolbar-left .history-button svg,.comic-toolbar .history-button svg{width:17px;height:17px}
+ .gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 12px}
+ .vault-card{grid-template-rows:auto 40px 44px;gap:7px}
+ .card-actions{height:44px;gap:0}
+ .card-actions>.circle.small{width:clamp(34px,10vw,44px);height:44px;border-radius:24px;max-width:100%}
+ .card-actions>.circle.small svg{width:18px;height:18px}
+ .card-delete{width:40px!important;height:40px!important;top:6px;right:6px}
+ .card-delete svg{width:18px!important;height:18px!important}
+ .copy-pill{height:40px}
+ .image-label{left:5px;right:5px;bottom:5px;font-size:12px;padding:6px}
+ .block-preview{height:62px;flex-basis:62px;padding:7px}
+ .block-content{padding:12px 42px 10px 10px}
+ .block-title{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+ .block-body{-webkit-line-clamp:5}
+ .vault-viewer .character-card,.vault-viewer .vault-card{grid-template-rows:auto 44px}
+ .vault-viewer .character-card .card-actions{gap:6px}
+ .view-contents-pill{height:44px;font-size:12px;padding:0 6px}
+ .vault-viewer .card-actions>.open-sheet{width:42px;height:44px}
+ .reorderable-surface .image-open-area,.reorderable-surface .block-content,.reorderable-surface .block-preview{cursor:pointer;touch-action:pan-y}
+ .grab-handle,.reorderable-tab{touch-action:none}
+ /* All buttons remain accessible without relying on a mouse or hover. */
+ #sidebar{width:min(390px,calc(100vw - 12px));padding:max(12px,env(safe-area-inset-top)) 10px max(14px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));overscroll-behavior:contain}
+ body.sidebar-open{overflow:hidden}
+ .sidebar-top .circle.small,.drawer-project .circle.small{width:40px;height:40px}
+ .drawer-project .circle.small svg{width:18px;height:18px}
+ .drawer-project-open{gap:6px;min-height:48px}
+ .drawer-project-open img,.drawer-project-open .drawer-file{width:30px;height:40px}
+ .drawer-section-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .drawer-nav,.drawer-import{min-height:48px}
+ dialog:not(#imageViewerDialog){width:calc(100vw - 24px);max-width:560px;max-height:calc(100dvh - 28px);padding:14px;overflow:auto;overscroll-behavior:contain}
+ #confirmDialog{width:min(340px,calc(100vw - 24px))}
+ #categoryDialog{max-width:560px}
+ #categoryChoices{max-height:56dvh;overscroll-behavior:contain}
+ #editorDialog .dialog-actions,#comicEditorDialog .dialog-actions,#categoryDialog .dialog-actions{position:sticky;bottom:0;background:#363636;padding:8px 0 4px;z-index:2}
+ input,textarea,select,.field input,.field textarea,.editor-image-label,.notes-field,.chapter-name-input,.access-form input{font-size:16px}
+ .field textarea{min-height:140px}
+ .editor-images{grid-template-columns:minmax(105px,145px);max-height:34dvh}
+ .editor-remove{width:38px!important;height:38px!important}
+ .editor-image-label{min-height:40px}
+ .editor-add{min-height:115px}
+ .import-pills{justify-content:center;gap:4px;padding:5px;border-radius:18px}
+ .import-pills .panel-pill{min-height:42px;padding:8px 10px;font-size:13px;white-space:normal;overflow-wrap:anywhere}
+ .chapter-pills{justify-content:flex-start}
+ .chapter-choice{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+ #feedback{bottom:max(20px,env(safe-area-inset-bottom))}
+ #busy{bottom:max(72px,calc(env(safe-area-inset-bottom) + 50px));max-width:calc(100vw - 24px);white-space:normal}
+ /* Give the comic document its own usable scroll area. Its long editor
+    toolbar wraps above the stage; every tab remains visible and tappable. */
+ .comic-toolbar,.comic-toolbar:has(.comic-controls select:nth-of-type(2)){grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto;align-items:center;gap:8px;margin-bottom:10px}
+ .comic-toolbar .toolbar-left{grid-row:1;grid-column:1;flex-wrap:wrap;min-width:0;gap:6px}
+ .comic-toolbar .toolbar-left>.circle{width:42px;height:42px}
+ .comic-toolbar .comic-title{flex:1;min-width:85px;font-size:15px;text-align:left;line-height:1.25;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+ .comic-toolbar .toolbar-actions{grid-row:2;grid-column:1;justify-content:flex-end;flex-wrap:wrap;gap:6px}
+ .comic-toolbar .comic-controls{min-width:0;flex:1;flex-wrap:wrap;gap:6px}
+ .comic-toolbar .comic-controls .circle.small{width:40px;height:40px}
+ .comic-toolbar .comic-controls select{min-height:40px;max-width:108px;font-size:16px;padding:4px 5px}
+ .comic-toolbar .comic-controls .move-pages-select{max-width:145px}
+ .comic-toolbar .panel-switcher{grid-row:3;grid-column:1;width:100%;justify-self:stretch}
+ .comic-toolbar .panel-pills{width:100%;flex-wrap:wrap;justify-content:center;gap:3px;border-radius:20px;padding:5px}
+ .comic-toolbar .panel-pill{padding:8px 10px;font-size:13px;min-height:40px}
+ .vault-viewer .comic-toolbar{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto}
+ .vault-viewer .comic-toolbar .toolbar-left{grid-row:1;grid-column:1}
+ .vault-viewer .comic-toolbar .toolbar-actions{grid-row:1;grid-column:2}
+ .vault-viewer .comic-toolbar .panel-switcher{grid-row:2;grid-column:1/-1}
+ .reading-workspace,.reading-workspace.no-notes{grid-template-columns:minmax(0,1fr) 46px;gap:7px;min-height:260px}
+ .reading-workspace{grid-template-rows:auto minmax(0,1fr)}
+ .reading-workspace.no-notes{grid-template-rows:minmax(0,1fr)}
+ .notes-panel{grid-column:1/-1;padding:6px 9px;gap:6px}
+ .notes-heading{min-height:40px}
+ .notes-desktop-label{display:none}
+ .mobile-notes-toggle{display:flex;align-items:center;gap:6px;padding:8px 4px;background:transparent;border:0;min-height:40px;font-weight:600;font-size:14px}
+ .mobile-notes-toggle svg{width:18px;height:18px}
+ .mobile-notes-open .mobile-notes-toggle svg{transform:rotate(180deg)}
+ .notes-heading .circle.small{width:40px;height:40px}
+ .notes-panel:not(.mobile-notes-open) .notes-field{display:none}
+ .notes-panel.mobile-notes-open .notes-field{height:112px;min-height:76px;flex:none;max-height:23dvh}
+ .reader-scroll{padding:0 2px 8px 0;scrollbar-gutter:auto;-webkit-overflow-scrolling:touch}
+ .reader-scroll>.reader-column{gap:12px}
+ .reader-scroll>.gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 10px;padding:3px 3px 12px}
+ .reader-scroll>.gallery .card-actions>.circle.small{width:clamp(32px,8vw,42px);height:42px;max-width:100%}
+ .reader-scroll>.gallery .card-actions>.circle.small svg{width:16px;height:16px}
+ .minimap-rail{padding:3px;border-radius:8px}
+ .minimap-page{left:2px;right:2px}
+ .minimap-heading{font-size:9px}
+ .manuscript-paper{padding:18px;font-size:14px;min-height:160px}
+ .reader-empty{min-height:180px}
+ .reader-embed{height:65dvh}
+}
+@media(max-width:460px){
+ .reader-scroll>.gallery{grid-template-columns:minmax(0,1fr)}
+ .reader-scroll>.gallery .card-actions>.circle.small{width:42px;height:42px}
+}
+@media(max-width:374px){
+ .gallery{grid-template-columns:minmax(0,1fr)}
+ .toolbar:not(.comic-toolbar){flex-wrap:wrap}
+ .toolbar .circle{width:40px;height:40px}
+ .toolbar-left .history-button{width:34px;height:34px}
+ .card-actions>.circle.small{width:44px;height:44px}
+ .comic-toolbar .comic-title{flex-basis:100%}
+ .vault-viewer .comic-toolbar .comic-title{flex-basis:auto}
+ .comic-toolbar .panel-pill{padding:7px 8px;font-size:12px}
+}
+@media(min-width:581px) and (max-width:900px){
+ .gallery{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+
 </style>
 </head>
 <body class="vault-locked vault-viewer">
@@ -643,6 +764,6 @@ THE SOFTWARE.
 
 Lucide panel-left icon: ISC license, https://lucide.dev/icons/panel-left
 -->
-<script src="./vault-app.js?v=3.10"></script>
+<script src="./vault-app.js?v=3.11"></script>
 </body>
 </html>
