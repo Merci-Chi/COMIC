@@ -763,20 +763,37 @@ function makeCard(node,path){
  }
  card.append(frame,transfer,actions);return card
 }
+// All Characters is a virtual folder; chapter flags store its position in
+// the same shared order used by the comic library and sidebar.
+function characterGroupsFor(projects){
+ const groups=projects.map(p=>({key:CHAPTER_GROUP_PREFIX+p.id,title:p.title,symbol:'folder'}));
+ const beforeAll=projects.filter(p=>p.beforeAllCharacters===true).length;
+ groups.splice(beforeAll,0,{key:'all',title:'All Characters',symbol:'cards'});
+ return groups
+}
+function reorderCharacterGroups(projects,keys){
+ const groups=orderByKeys(characterGroupsFor(projects),keys,g=>g.key);
+ const ids=groups.map(g=>chapterIdForGroup(g.key)).filter(Boolean);
+ return orderedChapters(orderByKeys(projects,ids,p=>p.id),groups.findIndex(g=>g.key==='all'))
+}
 function renderCharacterLibrary(){
  app.setAttribute('aria-label','Character Library');
  app.append(toolbar(null,makeButton('plus','New chapter','circle',()=>showCharacterChapterEditor(null,{isNew:true})),downloadAllButton(()=>characters.map(characterDownloadFile),'Character Library',characters.length)));
  const heading=create('div','library-heading');heading.textContent='Character Library';app.append(heading);
- const grid=create('div','gallery character-library-grid');
- const groups=[{key:'all',title:'All Characters',symbol:'cards'},...comics.map(p=>({key:CHAPTER_GROUP_PREFIX+p.id,title:p.title,symbol:'folder'}))];
+ const grid=create('div','gallery character-library-grid');grid._orderScope={comic:'character-groups'};
+ const groups=characterGroupsFor(comics);
  for(const group of groups){
   const card=create('article','vault-card character-group-card'),frame=makeButton(group.symbol,'Open '+group.title,'card-frame character-group-frame',()=>openCharacterGroup(group.key));
-  card.dataset.characterGroup=group.key;frame.replaceChildren();
+  card.dataset.characterGroup=group.key;card.dataset.cardKey=group.key;frame.replaceChildren();
   const mark=create('span','character-group-symbol');mark.innerHTML=icon(group.symbol);
   const title=create('span','character-group-name');title.textContent=group.title;
   const count=create('span','character-group-count'),n=getCards([],group.key).length;count.textContent=n+(n===1?' character':' characters');
   frame.append(mark,title,count);card.append(frame);
-  if(canEdit()){const edit=makeButton('more',group.key==='all'?'Manage chapter assignments':'Edit '+group.title,'circle small group-edit editor-only',()=>showCharacterChapterEditor(chapterIdForGroup(group.key),{all:group.key==='all'}));edit.title=group.key==='all'?'Manage chapter assignments':'Edit '+group.title;card.append(edit)}
+  if(canEdit()){
+   const grip=makeButton('grip','Drag to reorder '+group.title,'circle small grab-handle group-grip');grip.title='Drag to reorder';wireReorderGrip(grip,card);wireReorderGrip(card,card,{surface:true});
+   const edit=makeButton('more',group.key==='all'?'Manage chapter assignments':'Edit '+group.title,'circle small group-edit editor-only',()=>showCharacterChapterEditor(chapterIdForGroup(group.key),{all:group.key==='all'}));edit.title=group.key==='all'?'Manage chapter assignments':'Edit '+group.title;
+   card.append(grip,edit)
+  }
   grid.append(card)
  }
  app.append(grid)
@@ -902,7 +919,7 @@ function wireReorderGrip(handle,card,{surface=false,tab=false}={}){
   if(surface){
    // Drag the card itself, including its image and text preview; action
    // buttons remain clicks. Explicit image transfers bypass card sorting.
-   if(e.pointerType==='touch'||e.target.classList?.contains('image-transfer')||e.target.closest?.('.card-actions,.card-delete,.card-transfer-row,.copy-pill,.drawer-project-actions,.grab-handle,input,textarea,select'))return;
+   if(e.pointerType==='touch'||e.target.classList?.contains('image-transfer')||e.target.closest?.('.card-actions,.card-delete,.card-transfer-row,.copy-pill,.drawer-project-actions,.grab-handle,.group-edit,input,textarea,select'))return;
   }
   if(reorderSession?.landing)cleanReorder(reorderSession);
   if(reorderSession||draggedImage)return;
@@ -1242,13 +1259,22 @@ function moveVaultImage(source,target){
  }).catch(error=>{console.warn(error);feedback(false)})
 }
 // Comic library: one independent, ordered page collection per panel.
-const PANELS=['original','outline','layout','scripts','drafts','background','completed'];
+const PANELS=['original','outline','scripts','layout','drafts','background','completed'];
 const PANEL_NAMES={original:'Original',outline:'Outline',layout:'Layout',scripts:'Scripts',drafts:'Drafts',background:'Background',completed:'Completed'};
 function panelOrderFor(p){
  const order=['original'];
  for(const key of [...(Array.isArray(p?.panelOrder)?p.panelOrder:[]),...PANELS]){
   const normalized=key==='full'?'completed':key;
   if(PANELS.includes(normalized)&&!order.includes(normalized))order.push(normalized)
+ }
+ return order
+}
+// Migrate old saved panel orders once. New manual rearrangements are preserved.
+function migratedPanelOrder(p){
+ const order=panelOrderFor(p);
+ if(p.panelOrderVersion!==2&&order.indexOf('scripts')>order.indexOf('layout')){
+  order.splice(order.indexOf('scripts'),1);
+  order.splice(order.indexOf('layout'),0,'scripts')
  }
  return order
 }
@@ -1272,7 +1298,7 @@ function mergeSharedNotes(...sources){
  }
  return parts.join('\n\n')
 }
-function newProject(title='Untitled'){return {id:uid(),title,createdAt:Date.now(),connectedSchema:2,panelOrder:[...PANELS],panels:emptyPanels(),sectionTitles:{},notes:{shared:''}}}
+function newProject(title='Untitled'){return {id:uid(),title,createdAt:Date.now(),connectedSchema:2,panelOrderVersion:2,panelOrder:[...PANELS],panels:emptyPanels(),sectionTitles:{},notes:{shared:''}}}
 function normalizeProject(p){
  const panels=emptyPanels();
  for(const key of PANELS)if(Array.isArray(p.panels?.[key]))panels[key]=[...p.panels[key]];
@@ -1286,7 +1312,7 @@ function normalizeProject(p){
   if(typeof p.sectionTitles?.[key]==='string')sectionTitles[key]=p.sectionTitles[key];
   else if(panels[key].length)sectionTitles[key]=String(p.title||PANEL_NAMES[key])
  }
- return {...p,connectedSchema:2,title:String(p.title||'Untitled'),panelOrder:panelOrderFor(p),panels,sectionTitles,notes:{shared:mergeSharedNotes(p.notes)}}
+ return {...p,connectedSchema:2,panelOrderVersion:2,title:String(p.title||'Untitled'),panelOrder:migratedPanelOrder(p),panels,sectionTitles,notes:{shared:mergeSharedNotes(p.notes)}}
 }
 function sharedComic(){return projectById(activeComicId)||comics[0]||null}
 function sectionTaken(p,key){return !!p&&(Object.prototype.hasOwnProperty.call(p.sectionTitles||{},key)||!!p.panels?.[key]?.length)}
@@ -1299,7 +1325,7 @@ function nextChapterTitle(extra=[]){
  const used=new Set([...comics.map(p=>p.title),...extra].map(t=>String(t).trim().toLowerCase()));
  let n=1;while(used.has('chapter '+n))n++;return 'Chapter '+n
 }
-function orderedChapters(items){return items.map((p,i)=>({...p,galleryOrder:i}))}
+function orderedChapters(items,beforeAll=items.filter(p=>p.beforeAllCharacters===true).length){return items.map((p,i)=>({...p,galleryOrder:i,beforeAllCharacters:i<beforeAll}))}
 function setSidebar(open){sidebarOpen=open;document.body.classList.toggle('sidebar-open',open);drawer.hidden=!open;q('sidebarScrim').hidden=!open;renderSidebar()}
 function toggleSidebar(){setSidebar(!sidebarOpen)}
 function renderSidebar(){
@@ -1460,11 +1486,18 @@ async function updateComic(id,fn){const p=projectById(id);if(!p)throw Error('Com
 function reorderComics(grid,scope,keys){
  if(scope.comic==='pages'&&scope.panel==='original'){render();return}
  queue(async()=>{
+  if(scope.comic==='character-groups'){
+   await commitComicCollection(reorderCharacterGroups(comics,keys));
+   renderSidebar();if(!grid.isConnected)render();return
+  }
   if(scope.comic==='chapters'){
    await commitComicCollection(orderedChapters(orderByKeys(comics,keys,p=>p.id)));
    if(scope.sidebar){
-    const other=Array.from(app.children).find(n=>n._orderScope?.comic==='chapters');
-    if(other)for(const row of orderByKeys(Array.from(other.children),keys,n=>n.dataset.cardKey))other.append(row)
+    const other=Array.from(app.children).find(n=>['chapters','character-groups'].includes(n._orderScope?.comic));
+    if(other){
+     const order=other._orderScope.comic==='character-groups'?characterGroupsFor(comics).map(g=>g.key):keys;
+     for(const row of orderByKeys(Array.from(other.children),order,n=>n.dataset.cardKey))other.append(row)
+    }
    }else renderSidebar();
    if(!grid.isConnected)render();return
   }
@@ -1897,7 +1930,7 @@ function characterCardForParent(card,parent){
  return {...normalizeNode(card),vaultSchema:3,createdAt:Date.now()}
 }
 function cloneChapter(chapter){
- return {...chapter,id:uid(),createdAt:Date.now(),title:chapter.title+' copy',panelOrder:[...chapter.panelOrder],sectionTitles:{...chapter.sectionTitles},notes:{...chapter.notes},panels:Object.fromEntries(PANELS.map(key=>[key,chapter.panels[key].map(page=>({...page,id:uid()}))]))}
+ return {...chapter,id:uid(),createdAt:Date.now(),beforeAllCharacters:false,title:chapter.title+' copy',panelOrder:[...chapter.panelOrder],sectionTitles:{...chapter.sectionTitles},notes:{...chapter.notes},panels:Object.fromEntries(PANELS.map(key=>[key,chapter.panels[key].map(page=>({...page,id:uid()}))]))}
 }
 function insertAfter(items,item,afterId){
  const index=afterId?items.findIndex(x=>x.id===afterId):-1;
